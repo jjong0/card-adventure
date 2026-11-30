@@ -23,18 +23,26 @@ export interface DifficultyRule {
   leaderItems: boolean;
   /** 패배하면 잃는 골드 비율 */
   lossGold: number;
+  /** 마지막 챕터 보스(레드)에만 더하는 레벨 보정. levelOffset에 더해진다 */
+  finalBossOffset: number;
 }
 
+// 레드 전용 레벨 보정 (2026-11-30). 변화기(잠자기·대타출동 등)가 실제로 작동하면서 레드전이 막판 벽이 되어
+// 밸런스 봇 60판 클리어가 어려움 25%, 익스트림 12%로 떨어졌다. 앞 챕터는 두고 레드만 낮춰
+// 어려움 42% (레드 도달 37판 중 25판), 익스트림 30% (29판 중 18판)로 맞췄다.
+const FINAL_BOSS_HARD = -3;
+const FINAL_BOSS_EXTREME = -4;
+
 export const DIFFICULTY: Record<Difficulty, DifficultyRule> = {
-  easy: { label: '쉬움', levelOffset: -2, ivs: [0, 15], ai: 'random', leaderParty: 'story', levelCap: 'none', goldRate: 1.5, restHeal: 1, leaderItems: true, lossGold: 0 },
-  normal: { label: '보통', levelOffset: 0, ivs: 'original', ai: 'basic', leaderParty: 'story', levelCap: 'none', goldRate: 1, restHeal: 1, leaderItems: true, lossGold: 0 },
+  easy: { label: '쉬움', levelOffset: -2, ivs: [0, 15], ai: 'random', leaderParty: 'story', levelCap: 'none', goldRate: 1.5, restHeal: 1, leaderItems: true, lossGold: 0, finalBossOffset: 0 },
+  normal: { label: '보통', levelOffset: 0, ivs: 'original', ai: 'basic', leaderParty: 'story', levelCap: 'none', goldRate: 1, restHeal: 1, leaderItems: true, lossGold: 0, finalBossOffset: 0 },
   // 어려움·익스트림은 상대가 전략적으로 싸우는 것으로 구분한다 (ai.ts, 2026-11-25 사용자 결정).
   // 어려움 = 예전 익스트림 값(재대결 6마리 관장, 개체값 31, 레벨 캡 없음) + 교체·변화기를 쓰는 AI.
   //   예전 어려움(+3 레벨, 관장 에이스 캡)은 캡 때문에 레벨로 따라잡을 수 없어 익스트림보다 어려웠다.
   // 익스트림 = 어려움 + 한 수 앞을 읽는 AI + 상대 레벨 +1. 목표는 레드까지 클리어 약 30%.
-  //   밸런스 봇 60판: 어려움 35%, 익스트림 25% (레벨 +0이면 33%로 어려움과 비슷해 +1).
-  hard: { label: '어려움', levelOffset: 0, ivs: [31, 31], ai: 'smart', leaderParty: 'rematch', levelCap: 'none', goldRate: 0.6, restHeal: 0.3, leaderItems: false, lossGold: 1 },
-  extreme: { label: '익스트림', levelOffset: 1, ivs: [31, 31], ai: 'expert', leaderParty: 'rematch', levelCap: 'none', goldRate: 0.6, restHeal: 0.3, leaderItems: false, lossGold: 1 },
+  //   밸런스 봇 60판: 어려움 35%, 익스트림 25% (레벨 +0이면 33%로 어려움과 비슷해 +1). 변화기 구현 뒤 레드 보정은 아래 FINAL_BOSS_*.
+  hard: { label: '어려움', levelOffset: 0, ivs: [31, 31], ai: 'smart', leaderParty: 'rematch', levelCap: 'none', goldRate: 0.6, restHeal: 0.3, leaderItems: false, lossGold: 1, finalBossOffset: FINAL_BOSS_HARD },
+  extreme: { label: '익스트림', levelOffset: 1, ivs: [31, 31], ai: 'expert', leaderParty: 'rematch', levelCap: 'none', goldRate: 0.6, restHeal: 0.3, leaderItems: false, lossGold: 1, finalBossOffset: FINAL_BOSS_EXTREME },
 };
 
 export const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard', 'extreme'];
@@ -51,14 +59,15 @@ function rollIvs(range: [number, number], rng: Rng): Stats {
 }
 
 /**
- * 상대 카드에 레벨·개체값 보정. 원작 값을 쓰는 보통은 그대로.
+ * 상대 카드에 레벨·개체값 보정. 원작 값을 쓰는 보통은 그대로. finalBoss면 레드 전용 보정을 더한다.
  * 야생은 원래 개체값이 무작위라 'original'이면 건드리지 않는다.
  */
-export function adjustOpponent(cards: Card[], difficulty: Difficulty, rng: Rng): Card[] {
+export function adjustOpponent(cards: Card[], difficulty: Difficulty, rng: Rng, finalBoss = false): Card[] {
   const rule = DIFFICULTY[difficulty];
+  const offset = rule.levelOffset + (finalBoss ? rule.finalBossOffset : 0);
   return cards.map((c) => ({
     ...c,
-    level: clampLevel(c.level + rule.levelOffset),
+    level: clampLevel(c.level + offset),
     ivBase: rule.ivs === 'original' ? c.ivBase : rollIvs(rule.ivs, rng),
   }));
 }

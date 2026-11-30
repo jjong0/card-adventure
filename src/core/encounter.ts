@@ -111,8 +111,8 @@ export function nodeOpponent(node: MapNode, ctx: EncounterContext, dex: Encounte
   const rng = createRng(nodeSeed(seed, chapter.chapter, node));
   const byIndex = (i: number) => trainers.find((t) => t.index === i)!;
   const ai = DIFFICULTY[difficulty].ai;
-  const fromTrainer = (t: Trainer, kind: BattleKind, name = t.name): Opponent => ({
-    kind, name, trainerClass: t.class, ai, cards: adjustOpponent(trainerCards(t, dex), difficulty, rng),
+  const fromTrainer = (t: Trainer, kind: BattleKind, name = t.name, finalBoss = false): Opponent => ({
+    kind, name, trainerClass: t.class, ai, cards: adjustOpponent(trainerCards(t, dex), difficulty, rng, finalBoss),
   });
 
   switch (node.kind) {
@@ -141,7 +141,8 @@ export function nodeOpponent(node: MapNode, ctx: EncounterContext, dex: Encounte
       const story = byIndex(chapter.leader.trainerIndex);
       const rematch = trainers.find((t) => t.key === story.key && t.battle === 'rematch');
       const title = bossTitle(chapter.chapter);
-      return fromTrainer(leaderTrainer(story, rematch, DIFFICULTY[difficulty].leaderParty), 'leader', title ? `${title} ${story.name}` : story.name);
+      const finalBoss = chapter.chapter === FINAL_CHAPTER;
+      return fromTrainer(leaderTrainer(story, rematch, DIFFICULTY[difficulty].leaderParty), 'leader', title ? `${title} ${story.name}` : story.name, finalBoss);
     }
     default:
       return null;
@@ -165,10 +166,13 @@ export function battleGold(op: Opponent): number {
 }
 
 /** 챕터 마지막 상대의 호칭: 9~12장 사천왕, 13장 챔피언, 22장 레드는 호칭 없이 이름만, 그 밖은 관장 (spec §2) */
+/** 마지막 챕터 (은빛산 레드) */
+export const FINAL_CHAPTER = 22;
+
 export function bossTitle(chapter: number): '관장' | '사천왕' | '챔피언' | '' {
   if (chapter >= 9 && chapter <= 12) return '사천왕';
   if (chapter === 13) return '챔피언';
-  if (chapter === 22) return '';
+  if (chapter === FINAL_CHAPTER) return '';
   return '관장';
 }
 

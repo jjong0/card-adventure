@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import chaptersJson from '../data/chapters.json';
 import trainersJson from '../data/trainers.json';
-import { adjustGold, adjustOpponent, capFor, goldAfterLoss, leaderTrainer, levelCap, scaleRematch } from './difficulty';
+import { adjustGold, adjustOpponent, capFor, DIFFICULTY, goldAfterLoss, leaderTrainer, levelCap, scaleRematch } from './difficulty';
 import { createRng } from './gacha';
 import type { Card, ChapterData, Trainer } from './types';
 
@@ -24,6 +24,15 @@ describe('상대 보정', () => {
     expect(adjustOpponent([card(10)], 'hard', rng)[0].level).toBe(10);
     expect(adjustOpponent([card(10)], 'extreme', rng)[0].level).toBe(11);
     expect(adjustOpponent([card(2)], 'easy', rng)[0].level).toBe(1);
+  });
+
+  it('마지막 보스(레드)는 난이도별 레드 전용 보정을 더한다', () => {
+    const rng = createRng(1);
+    for (const d of ['easy', 'normal', 'hard', 'extreme'] as const) {
+      const rule = DIFFICULTY[d];
+      expect(adjustOpponent([card(80)], d, rng, true)[0].level).toBe(80 + rule.levelOffset + rule.finalBossOffset);
+    }
+    expect(DIFFICULTY.normal.finalBossOffset).toBe(0);
   });
 
   it('개체값: 보통은 원래 값, 쉬움 0~15, 어려움·익스트림 31 (500번)', () => {
