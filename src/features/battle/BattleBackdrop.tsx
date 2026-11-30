@@ -7,6 +7,7 @@
 //   - 1/3 해상도 캔버스로 래스터화(안티에일리어싱 없이)한 뒤 픽셀 그대로 키운다. 스프라이트와 같은 도트 크기
 // assets.json의 battleBackgrounds에 그 장소 이미지가 있으면 그림 대신 이미지를 깔고, 발판만 위에 그린다.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FINAL_CHAPTER } from '../../core/encounter';
 import assets from '../../data/assets.json';
 import { useAssetImage } from '../../lib/assetImage';
 
@@ -26,10 +27,10 @@ export const PLATFORMS = {
 const BACKGROUNDS = assets.battleBackgrounds as Record<string, string>;
 const CHAPTER_ENV = assets.battleChapterEnv as Record<string, string>;
 
-/** 전투 장소: 관장전은 체육관(사천왕·챔피언 구간은 포켓몬리그), 그 밖은 챕터 장소 */
+/** 전투 장소: 관장전은 체육관(사천왕·챔피언 구간은 포켓몬리그, 은빛산 레드는 산 정상이라 챕터 장소 그대로), 그 밖은 챕터 장소 */
 export function battleEnv(chapter: number, leader: boolean): string {
   const env = CHAPTER_ENV[String(chapter)] ?? 'field';
-  if (!leader) return env;
+  if (!leader || chapter === FINAL_CHAPTER) return env;
   return env === 'league' ? 'league' : 'gym';
 }
 
