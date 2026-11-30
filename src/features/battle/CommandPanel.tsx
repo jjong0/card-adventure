@@ -1,4 +1,4 @@
-// 명령 패널: 싸운다 / 가방 / 포켓몬 / 도망 → 기술 4개 또는 교체할 포켓몬 (배턴터치는 넘겨줄 포켓몬을 고른다)
+// 명령 패널: 싸운다 / 가방 / 포켓몬 / 도망 → 기술 4개 또는 교체할 포켓몬 (배턴터치·순간이동은 들어올 포켓몬을 고른다)
 import { useState } from 'react';
 import { HpBar } from '../../components/HpBar';
 import { Sprite } from '../../components/Sprite';
@@ -85,7 +85,8 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
               type="button"
               disabled={busy || (!usable.includes(id) && !allOut)}
               onClick={() => {
-                if (mv?.slug === 'baton-pass' && hasBench && usable.includes(id)) {
+                // 배턴터치·순간이동(트레이너전)은 들어올 포켓몬을 고른다
+                if ((mv?.slug === 'baton-pass' || (mv?.slug === 'teleport' && !state.wild)) && hasBench && usable.includes(id)) {
                   setBatonMove(id);
                   setMode('baton');
                 } else act({ kind: 'move', moveId: id });
@@ -205,7 +206,7 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
     return (
       <div className="flex h-full flex-col gap-2">
         <div className="flex items-center justify-between font-pixel text-[14px] text-text-dim">
-          <span>{forcedSwitch ? '다음 포켓몬을 고르세요' : baton ? '배턴을 넘겨줄 포켓몬을 고르세요' : '교체할 포켓몬을 고르세요'}</span>
+          <span>{forcedSwitch ? '다음 포켓몬을 고르세요' : baton ? (dex.moves[batonMove]?.slug === 'teleport' ? '대신 나갈 포켓몬을 고르세요' : '배턴을 넘겨줄 포켓몬을 고르세요') : '교체할 포켓몬을 고르세요'}</span>
           {!forcedSwitch && (
             <button type="button" onClick={back} className={`${btn} rounded px-2 hover:text-text`}>
               취소
