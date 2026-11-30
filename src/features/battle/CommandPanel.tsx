@@ -1,8 +1,8 @@
-// 명령 패널: 싸운다 / 가방 / 포켓몬 / 도망 → 기술 4개 또는 교체할 포켓몬
+// 명령 패널: 싸운다 / 가방 / 포켓몬 / 도망 → 기술 4개 또는 교체할 포켓몬 (배턴터치는 넘겨줄 포켓몬을 고른다)
 import { useState } from 'react';
 import { HpBar } from '../../components/HpBar';
 import { Sprite } from '../../components/Sprite';
-import { bagItemProblem, fixJosa, typeEffectiveness } from '../../core/battle';
+import { bagItemProblem, canEscape, fixJosa, typeEffectiveness } from '../../core/battle';
 import { HEAL_ITEMS, PP_ITEMS } from '../../core/bagItems';
 import { usableMoves } from '../../core/heldItems';
 import type { BattleAction, BattleState } from '../../core/types';
@@ -44,7 +44,8 @@ function moveDetail(moveId: string, state: BattleState, shown: Shown) {
 }
 
 export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }: Props) {
-  const [mode, setMode] = useState<'menu' | 'fight' | 'party' | 'bag' | 'bagTarget' | 'bagMove'>('menu');
+  const [mode, setMode] = useState<'menu' | 'fight' | 'party' | 'baton' | 'bag' | 'bagTarget' | 'bagMove'>('menu');
+  const [batonMove, setBatonMove] = useState<string | null>(null);
   const [item, setItem] = useState<BattleItem | null>(null);
   const [targetIdx, setTargetIdx] = useState(0);
   // 남은 개수 = 가방 − 이번 전투에서 쓴 것 (가방은 전투가 끝나야 줄어든다)
@@ -57,6 +58,9 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
   // 고를 수 있는 기술: PP가 남았고 구애 고정·돌격조끼에 막히지 않은 것. 하나도 없으면 아무 버튼이나 발버둥
   const usable = usableMoves(me, dex.moves);
   const allOut = usable.length === 0;
+  // 검은눈빛·조이기류에 묶이면 교체·도망 불가
+  const trapped = !canEscape(me);
+  const hasBench = shown.player.mons.some((m, i) => i !== shown.player.activeIdx && m.hp > 0);
 
   const act = (a: BattleAction) => {
     onHover(null);
@@ -80,7 +84,12 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
               key={id}
               type="button"
               disabled={busy || (!usable.includes(id) && !allOut)}
-              onClick={() => act({ kind: 'move', moveId: id })}
+              onClick={() => {
+                if (mv?.slug === 'baton-pass' && hasBench && usable.includes(id)) {
+                  setBatonMove(id);
+                  setMode('baton');
+                } else act({ kind: 'move', moveId: id });
+              }}
               onMouseEnter={() => onHover(moveDetail(id, state, shown))}
               onFocus={() => onHover(moveDetail(id, state, shown))}
               onMouseLeave={() => onHover(null)}
@@ -191,11 +200,12 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
     }
   }
 
-  if (view === 'party') {
+  if (view === 'party' || view === 'baton') {
+    const baton = view === 'baton' && batonMove;
     return (
       <div className="flex h-full flex-col gap-2">
         <div className="flex items-center justify-between font-pixel text-[14px] text-text-dim">
-          <span>{forcedSwitch ? '다음 포켓몬을 고르세요' : '교체할 포켓몬을 고르세요'}</span>
+          <span>{forcedSwitch ? '다음 포켓몬을 고르세요' : baton ? '배턴을 넘겨줄 포켓몬을 고르세요' : '교체할 포켓몬을 고르세요'}</span>
           {!forcedSwitch && (
             <button type="button" onClick={back} className={`${btn} rounded px-2 hover:text-text`}>
               취소
@@ -211,7 +221,7 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
                 key={m.card.uid}
                 type="button"
                 disabled={busy || hp <= 0 || active}
-                onClick={() => act({ kind: 'switch', toIdx: i })}
+                onClick={() => act(baton ? { kind: 'move', moveId: batonMove, toIdx: i } : { kind: 'switch', toIdx: i })}
                 className={`${btn} flex items-center gap-2 rounded-lg border border-line bg-surface px-2 text-left hover:border-accent ${active ? 'ring-1 ring-accent' : ''}`}
               >
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden">
@@ -236,8 +246,11 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
   return (
     <div className="grid h-full grid-cols-2 grid-rows-2 gap-2.5">
       {MENU.map((m) => {
-        const disabled = busy || (m.key === 'bag' && !!bagBlocked) || (m.key === 'run' && !onRun);
-        const title = m.key === 'bag' ? bagBlocked ?? undefined : m.key === 'run' && !onRun ? '트레이너와의 승부에서는 도망칠 수 없습니다' : undefined;
+        const stuck = trapped && (m.key === 'party' || m.key === 'run');
+        const disabled = busy || (m.key === 'bag' && !!bagBlocked) || (m.key === 'run' && !onRun) || stuck;
+        const title = stuck
+          ? fixJosa(`${me.name}은(는) 묶여 있어서 물러날 수 없다`)
+          : m.key === 'bag' ? bagBlocked ?? undefined : m.key === 'run' && !onRun ? '트레이너와의 승부에서는 도망칠 수 없습니다' : undefined;
         return (
           <button
             key={m.key}
