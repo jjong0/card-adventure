@@ -181,6 +181,18 @@ export interface Volatile {
   cantEscape: boolean;
   /** 앙코르: 이 기술만 쓸 수 있다 */
   encore: { moveId: string; turns: number } | null;
+  /** 길동무: 다음 행동 전까지, 상대 기술로 쓰러지면 상대도 쓰러진다 */
+  destinyBond: boolean;
+  /** 록온: 다음 기술이 반드시 맞는다 */
+  lockOn: boolean;
+  /** 아쿠아링: 턴 끝에 최대 HP 1/16 회복 */
+  aquaRing: boolean;
+  /** 전자부유: 남은 턴 (땅 기술 무효) */
+  magnetRise: number;
+  /** 비축하기 횟수 0~3 */
+  stockpile: number;
+  /** 텍스처로 타입이 바뀌기 전 타입 (교체하면 되돌린다) */
+  originalTypes: ElementType[] | null;
 }
 
 export type Weather = 'sun' | 'rain' | 'sand' | 'hail';
@@ -203,6 +215,10 @@ export interface BattleSide {
   screens: { reflect: number; lightScreen: number };
   /** 이 편에 깔린 설치기 (들어오는 포켓몬이 맞는다) */
   hazards: Hazards;
+  /** 순풍: 남은 턴 (스피드 ×2) */
+  tailwind: number;
+  /** 신비의부적: 남은 턴 (상태이상·혼란 막음) */
+  safeguard: number;
 }
 
 export interface Hazards {
@@ -230,6 +246,10 @@ export interface BattleState {
   enemy: BattleSide;
   /** 날씨 (쾌청·비바라기·모래바람·싸라기눈, 5턴) */
   weather: { kind: Weather; turns: number } | null;
+  /** 트릭룸: 남은 턴 (같은 우선도면 느린 쪽부터) */
+  trickRoom: number;
+  /** 중력: 남은 턴 (명중률 ×5/3, 비행·전자부유도 땅 기술을 맞는다) */
+  gravity: number;
   log: string[];
   /** 마지막 battle()/createBattle() 호출에서 생긴 연출 이벤트 (호출마다 새로 채움, 누적 아님) */
   events: BattleEvent[];

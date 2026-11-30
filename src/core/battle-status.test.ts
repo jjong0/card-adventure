@@ -300,3 +300,110 @@ describe('검은눈빛·앙코르·배턴터치', () => {
     expect(s.player.party[0].stages.atk).toBe(0);
   });
 });
+
+describe('필드 효과: 순풍·트릭룸·중력·신비의부적', () => {
+  it('트릭룸: 같은 우선도면 느린 쪽이 먼저 움직인다', () => {
+    const s0 = start([card('143', 50, ['tackle'])], [card('25', 50, ['tackle'])]); // 잠만보(느림) vs 피카츄(빠름)
+    const first = (s: BattleState) => s.log.findIndex((l) => l.includes('잠만보의 몸통박치기')) < s.log.findIndex((l) => l.includes('피카츄의 몸통박치기'));
+    expect(first(battle(s0, use('tackle'), dex))).toBe(false);
+    const t0 = structuredClone(s0);
+    t0.trickRoom = 5;
+    expect(first(battle(t0, use('tackle'), dex))).toBe(true);
+  });
+
+  it('순풍: 우리 편 스피드 ×2, 4턴', () => {
+    const s0 = start([card('143', 50, ['tailwind', 'tackle'])], [card('108', 50, ['tackle'])]);
+    const s1 = battle(s0, use('tailwind'), dex);
+    expect(s1.player.tailwind).toBe(3);
+  });
+
+  it('중력: 비행 타입도 땅 기술을 맞는다', () => {
+    const s0 = start([card('50', 50, ['earthquake'])], [card('16', 50, ['harden'])]);
+    expect(foe(battle(s0, use('earthquake'), dex)).currentHp).toBe(foe(s0).stats.hp);
+    s0.gravity = 5;
+    expect(foe(battle(s0, use('earthquake'), dex)).currentHp).toBeLessThan(foe(s0).stats.hp);
+  });
+
+  it('신비의부적: 상대의 상태이상을 막는다', () => {
+    const s0 = start([card('143', 50, ['harden'])], [card('25', 50, ['thunder-wave'])]);
+    s0.player.safeguard = 5;
+    const s = battle(s0, use('harden'), dex);
+    expect(me(s).ailment).toBe('none');
+    expect(s.log.join('\n')).toContain('신비의 베일');
+  });
+});
+
+describe('그 밖의 변화기', () => {
+  it('배북: HP 절반을 깎고 공격 +6', () => {
+    const s = battle(start([card('143', 50, ['belly-drum'])], [card('1', 5, ['harden'])]), use('belly-drum'), dex);
+    expect(me(s).stages.atk).toBe(6);
+    expect(me(s).currentHp).toBe(me(s).stats.hp - Math.floor(me(s).stats.hp / 2));
+  });
+
+  it('아픔나누기: 두 HP의 평균으로 맞춘다', () => {
+    const s0 = start([card('94', 50, ['pain-split'])], [card('143', 50, ['harden'])]);
+    s0.player.party[0].currentHp = 20;
+    const avg = Math.floor((20 + foe(s0).currentHp) / 2);
+    const s = battle(s0, use('pain-split'), dex);
+    expect(me(s).currentHp).toBe(avg);
+    expect(foe(s).currentHp).toBe(avg);
+  });
+
+  it('길동무: 상대 기술로 쓰러지면 상대도 쓰러진다', () => {
+    const s0 = start([card('94', 50, ['destiny-bond'])], [card('76', 70, ['earthquake']), card('1', 5, ['harden'])]); // 팬텀이 딱구리보다 빠르다
+    const s = battle(s0, use('destiny-bond'), dex);
+    expect(s.player.party[0].currentHp).toBe(0);
+    expect(s.enemy.party[0].currentHp).toBe(0);
+  });
+
+  it('흑안개: 양쪽 랭크를 모두 되돌린다', () => {
+    const s0 = start([card('109', 50, ['haze'])], [card('1', 5, ['harden'])]);
+    s0.enemy.party[0].stages.atk = 4;
+    s0.player.party[0].stages.def = -2;
+    const s = battle(s0, use('haze'), dex);
+    expect(foe(s).stages.atk).toBe(0);
+    expect(me(s).stages.def).toBe(0);
+  });
+
+  it('원한: 상대가 마지막에 쓴 기술 PP −4', () => {
+    const s0 = start([card('94', 50, ['spite'])], [card('1', 5, ['harden'])]);
+    const id = moveId('harden');
+    s0.enemy.party[0].vol.lastMoveId = id;
+    const before = s0.enemy.party[0].pp[id];
+    const s = battle(s0, use('spite'), dex);
+    expect(foe(s).pp[id]).toBe(before - 4 - 1); // 원한 −4, 이번 턴에 단단해지기를 한 번 더 썼다
+  });
+
+  it('아쿠아링: 턴 끝마다 1/16 회복', () => {
+    const s0 = start([card('131', 50, ['aqua-ring'])], [card('1', 5, ['harden'])]);
+    s0.player.party[0].currentHp = 50;
+    const s = battle(s0, use('aqua-ring'), dex);
+    expect(me(s).currentHp).toBe(50 + Math.floor(me(s).stats.hp / 16));
+  });
+
+  it('잠꼬대: 잠든 채로 자기 다른 기술을 쓴다, 깨어 있으면 실패', () => {
+    const s0 = start([card('143', 50, ['sleep-talk', 'tackle'])], [card('143', 50, ['harden'])]);
+    s0.player.party[0].ailment = 'sleep';
+    s0.player.party[0].sleepTurns = 2;
+    const s = battle(s0, use('sleep-talk'), dex);
+    expect(s.log.join('\n')).toContain('잠만보의 몸통박치기!');
+    expect(battle(start([card('143', 50, ['sleep-talk', 'tackle'])], [card('1', 5, ['harden'])]), use('sleep-talk'), dex).log.join('\n')).toContain('실패');
+  });
+
+  it('손가락흔들기: 공격기 하나가 나간다', () => {
+    const s = battle(start([card('35', 50, ['metronome'])], [card('143', 50, ['harden'])]), use('metronome'), dex);
+    expect(s.log.filter((l) => l.startsWith('삐삐의 ')).length).toBe(2);
+  });
+
+  it('텍스처: 자기 첫 기술 타입이 되고, 교체하면 돌아온다', () => {
+    const s1 = battle(start([card('137', 50, ['conversion', 'flamethrower']), card('1', 50, ['tackle'])], [card('1', 5, ['harden'])]), use('conversion'), dex);
+    expect(me(s1).types).toEqual(['fire']);
+    const s2 = battle(s1, { kind: 'switch', toIdx: 1 }, dex);
+    expect(s2.player.party[0].types).toEqual(['normal']);
+  });
+
+  it('특성·더블배틀 전용 기술은 아무 일도 없다', () => {
+    const s = battle(start([card('143', 50, ['skill-swap'])], [card('1', 5, ['harden'])]), use('skill-swap'), dex);
+    expect(s.log.join('\n')).toContain('아무 일도 일어나지 않았다');
+  });
+});
