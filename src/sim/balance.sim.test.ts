@@ -8,11 +8,13 @@ import { playthrough } from './playthrough';
 declare const process: { env: Record<string, string | undefined> };
 
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
+/** SIM_DIFF=hard,extreme 처럼 주면 그 난이도만 돈다 */
+const DIFFS = process.env.SIM_DIFF ? DIFFICULTIES.filter((d) => process.env.SIM_DIFF!.split(',').includes(d)) : DIFFICULTIES;
 
 describe.skipIf(!process.env.SIM)('밸런스 시뮬레이션', () => {
   it(`난이도별 ${RUNS}판`, () => {
     const rows: string[] = [];
-    for (const d of DIFFICULTIES) {
+    for (const d of DIFFS) {
       const results = Array.from({ length: RUNS }, (_, i) => playthrough(d, 1000 + i));
       const last = Math.max(...results.flatMap((r) => r.chapters.map((c) => c.chapter)));
       for (let ch = 1; ch <= last; ch++) {
@@ -27,7 +29,7 @@ describe.skipIf(!process.env.SIM)('밸런스 시뮬레이션', () => {
     }
     console.log('\n' + rows.join('\n'));
     if (process.env.SIM_DETAIL) {
-      for (const d of DIFFICULTIES) {
+      for (const d of DIFFS) {
         for (let i = 0; i < 4; i++) {
           const r = playthrough(d, 1000 + i);
           console.log(d, r.chapters.map((c) => `${c.chapter}장 ${c.cleared ? '클리어' : '실패'}: ${c.losses.join(', ') || '패배 없음'}`).join(' / '));
