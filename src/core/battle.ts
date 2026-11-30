@@ -924,10 +924,7 @@ function applyStatChanges(move: Move, user: BattleMon, target: BattleMon, rng: R
 }
 
 function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: Rng, rec: Recorder, batonTo?: number) {
-  const userSide = state[side];
-  const targetSide = state[side === 'player' ? 'enemy' : 'player'];
-  const user = userSide.party[userSide.activeIdx];
-  const target = targetSide.party[targetSide.activeIdx];
+  const user = active(state[side]);
 
   // 고를 수 있는 기술이 하나도 없으면(PP 소진, 구애 고정 기술 PP 소진 등) 발버둥
   const usable = usableMoves(user, dex.moves);
@@ -954,7 +951,17 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
   rec.emit({ type: 'move', side, moveId: move.id });
   if (hasPp) user.vol.lastMoveId = move.id;
   if (!PROTECT_MOVES.has(move.slug)) user.vol.protectStreak = 0;
+  performMove(state, side, move, dex, rng, rec, batonTo);
+}
 
+/**
+ * 기술 효과 실행 (PP·행동 가능 판정·"○○의 △△!" 뒤). 손가락흔들기·잠꼬대처럼 다른 기술을 불러 쓰는 기술도 이걸 부른다.
+ */
+function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: Rng, rec: Recorder, batonTo?: number) {
+  const userSide = state[side];
+  const targetSide = state[side === 'player' ? 'enemy' : 'player'];
+  const user = userSide.party[userSide.activeIdx];
+  const target = targetSide.party[targetSide.activeIdx];
   const selfTarget = SELF_TARGETS.has(move.target);
   const targetsFoe = !selfTarget && !FIELD_TARGETS.has(move.target);
   // 방어·판별: 상대를 노리는 기술은 막힌다
