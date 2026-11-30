@@ -28,10 +28,11 @@ export interface DifficultyRule {
 }
 
 // 레드 전용 레벨 보정 (2026-11-30). 변화기(잠자기·대타출동 등)가 실제로 작동하면서 레드전이 막판 벽이 되어
-// 밸런스 봇 60판 클리어가 어려움 25%, 익스트림 12%로 떨어졌다. 앞 챕터는 두고 레드만 낮춰
-// 어려움 42% (레드 도달 37판 중 25판), 익스트림 30% (29판 중 18판)로 맞췄다.
-const FINAL_BOSS_HARD = -3;
-const FINAL_BOSS_EXTREME = -4;
+// 밸런스 봇 60판 클리어가 어려움 25%, 익스트림 12%로 떨어졌다. 앞 챕터는 두고 레드만 낮췄다.
+// 나머지 변화기까지 구현한 뒤 다시 맞춘 값: 어려움 −4 → 40% (레드 도달 37판 중 24판), 익스트림 −2 → 32% (33판 중 19판).
+// 익스트림 −3이면 37%, −1이면 25%였다.
+const FINAL_BOSS_HARD = -4;
+const FINAL_BOSS_EXTREME = -2;
 
 export const DIFFICULTY: Record<Difficulty, DifficultyRule> = {
   easy: { label: '쉬움', levelOffset: -2, ivs: [0, 15], ai: 'random', leaderParty: 'story', levelCap: 'none', goldRate: 1.5, restHeal: 1, leaderItems: true, lossGold: 0, finalBossOffset: 0 },
