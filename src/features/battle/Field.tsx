@@ -3,6 +3,7 @@ import { motion, useAnimationControls, useReducedMotion } from 'framer-motion';
 import { useEffect } from 'react';
 import { Sprite } from '../../components/Sprite';
 import type { BattleState, Side } from '../../core/types';
+import { useAssetImage } from '../../lib/assetImage';
 import { dex } from '../../lib/dex';
 import { BattleBackdrop } from './BattleBackdrop';
 import { TYPE_FX } from './effects';
@@ -80,10 +81,34 @@ function BattleSprite({ side, state, shown }: { side: Side; state: BattleState; 
   );
 }
 
-export function Field({ state, shown, env }: { state: BattleState; shown: Shown; env?: string }) {
+/**
+ * 상대 트레이너 (원작처럼 전투 시작 때 발판 위에 서 있다가, 포켓몬을 내보내면 오른쪽으로 물러난다).
+ * 그림이 없으면 아무것도 그리지 않는다.
+ */
+function TrainerSprite({ srcs, away }: { srcs: string[]; away: boolean }) {
+  const src = useAssetImage(srcs);
+  const reduce = useReducedMotion();
+  if (!src) return null;
+  return (
+    <motion.img
+      src={src}
+      alt=""
+      draggable={false}
+      className="absolute -translate-x-1/2 -translate-y-full"
+      style={{ left: 940, top: 246, width: 208, height: 208, imageRendering: 'pixelated' }}
+      initial={false}
+      animate={away ? { x: 180, opacity: 0 } : { x: 0, opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.45, ease: 'easeIn' }}
+      aria-hidden
+    />
+  );
+}
+
+export function Field({ state, shown, env, trainerSrcs }: { state: BattleState; shown: Shown; env?: string; trainerSrcs?: string[] }) {
   return (
     <div className="absolute inset-x-0 top-0 h-[520px] overflow-hidden">
       <BattleBackdrop env={env} />
+      {trainerSrcs && trainerSrcs.length > 0 && <TrainerSprite srcs={trainerSrcs} away={shown.enemy.visible} />}
       <BattleSprite side="enemy" state={state} shown={shown} />
       <BattleSprite side="player" state={state} shown={shown} />
     </div>

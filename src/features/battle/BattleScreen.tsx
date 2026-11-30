@@ -1,5 +1,6 @@
 // 전투 화면 (spec §8 화면 5): 전장 + 정보창 + 메시지 상자 + 명령 패널, 이벤트를 하나씩 재생
 import { useEffect, useState } from 'react';
+import { fixJosa } from '../../core/battle';
 import type { BattleState } from '../../core/types';
 import { useBattleStore } from '../../store/battleStore';
 import { CommandPanel } from './CommandPanel';
@@ -20,19 +21,33 @@ interface Props {
   bag?: Record<string, number>;
   /** 배경 장소 (battleEnv). 없으면 풀밭 */
   env?: string;
+  /** 상대 트레이너 (야생이면 없음): 전투 시작 때 그림과 "○○이(가) 승부를 걸어왔다!"를 잠시 보여준다 */
+  trainer?: { name: string; srcs: string[] };
 }
 
-export function BattleScreen({ onRun, onEnd, endLabel, bag, env }: Props) {
+/** 트레이너 등장 연출 시간 (ms) */
+const INTRO_MS = 1300;
+
+export function BattleScreen({ onRun, onEnd, endLabel, bag, env, trainer }: Props) {
   const { state, shown, queue, current, act, next, skip } = useBattleStore();
   const [detail, setDetail] = useState<string | null>(null);
   const busy = queue.length > 0;
+  // 트레이너 등장: 첫 이벤트(상대가 포켓몬을 내보냄)를 재생하기 전에 잠시 멈춘다
+  const [introDone, setIntroDone] = useState(!trainer);
+  const intro = !introDone && !current && queue.length > 0;
 
   // 이벤트 재생: 방금 보여준 이벤트의 표시 시간이 지나면 다음 이벤트
   useEffect(() => {
     if (!queue.length) return;
-    const t = setTimeout(next, current ? eventDuration(current) : 0);
+    const t = setTimeout(
+      () => {
+        setIntroDone(true);
+        next();
+      },
+      intro ? INTRO_MS : current ? eventDuration(current) : 0,
+    );
     return () => clearTimeout(t);
-  }, [queue, current, next]);
+  }, [queue, current, next, intro]);
 
   if (!state || !shown) return null;
   const ended = !busy && state.result !== 'ongoing';
@@ -40,19 +55,34 @@ export function BattleScreen({ onRun, onEnd, endLabel, bag, env }: Props) {
   return (
     <div className="relative h-full w-full select-none">
       <ShakeLayer effect={shown.effect}>
-        <Field state={state} shown={shown} env={env} />
+        <Field state={state} shown={shown} env={env} trainerSrcs={trainer?.srcs} />
         <MoveEffect effect={shown.effect} />
       </ShakeLayer>
 
-      <div className="absolute left-10 top-8">
-        <InfoCard side="enemy" mon={state.enemy.party[shown.enemy.activeIdx]} shown={shown.enemy} />
-      </div>
+      {/* 트레이너가 포켓몬을 내보내기 전에는 상대 정보를 숨긴다 */}
+      {!intro && (
+        <div className="absolute left-10 top-8">
+          <InfoCard side="enemy" mon={state.enemy.party[shown.enemy.activeIdx]} shown={shown.enemy} />
+        </div>
+      )}
       <div className="absolute right-10 top-[318px]">
         <InfoCard side="player" mon={state.player.party[shown.player.activeIdx]} shown={shown.player} />
       </div>
 
       <div className="absolute inset-x-0 bottom-0 grid h-[200px] grid-cols-[1fr_460px] gap-3 border-t-2 border-line bg-bg p-3">
-        <MessageBox text={shown.message} detail={busy ? null : detail} busy={busy} onNext={next} onSkip={skip} />
+        <MessageBox
+          text={intro && trainer ? fixJosa(`${trainer.name}이(가) 승부를 걸어왔다!`) : shown.message}
+          detail={busy ? null : detail}
+          busy={busy}
+          onNext={() => {
+            setIntroDone(true);
+            next();
+          }}
+          onSkip={() => {
+            setIntroDone(true);
+            skip();
+          }}
+        />
         <CommandPanel state={state} shown={shown} busy={busy || ended} onRun={onRun} onAct={act} onHover={setDetail} bag={bag} />
       </div>
 

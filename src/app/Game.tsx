@@ -9,6 +9,7 @@ import type { BattleState } from '../core/types';
 import { BagPanel } from '../features/bag/BagPanel';
 import { battleEnv } from '../features/battle/BattleBackdrop';
 import { BattleScreen } from '../features/battle/BattleScreen';
+import { trainerImages } from '../features/battle/trainerImages';
 import { BoxScreen } from '../features/box/BoxScreen';
 import { EventScreen } from '../features/event/EventScreen';
 import { MapScreen } from '../features/map/MapScreen';
@@ -139,6 +140,7 @@ export function Game() {
           endLabel={{ win: '결과 보기', lose: '챕터 처음부터 다시' }}
           bag={game.bag}
           env={battleEnv(game.chapter, phase.opponent.kind === 'leader')}
+          trainer={phase.opponent.kind === 'wild' ? undefined : { name: phase.opponent.name, srcs: trainerImages(phase.opponent, game.chapterData().leader.key) }}
         />
       );
     case 'result':

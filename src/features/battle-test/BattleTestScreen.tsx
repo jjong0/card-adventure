@@ -1,6 +1,7 @@
 // 전투 테스트 화면: 내 파티(없으면 성도 스타터 3마리)로 관장 비상과 대결
 // 지도·저장이 생기면(6~7단계) 실제 진행 흐름으로 대체한다.
 import { useCallback, useEffect } from 'react';
+import assets from '../../data/assets.json';
 import { trainerCards } from '../../core/encounter';
 import { createCard, createRng } from '../../core/gacha';
 import { dex, trainers } from '../../lib/dex';
@@ -40,7 +41,7 @@ export function BattleTestScreen() {
 
   return (
     <div className="relative h-full w-full">
-      <BattleScreen onEnd={restart} endLabel={{ win: '다시 하기', lose: '다시 하기' }} env={envFromUrl()} />
+      <BattleScreen onEnd={restart} endLabel={{ win: '다시 하기', lose: '다시 하기' }} env={envFromUrl()} trainer={{ name: '관장 비상', srcs: [assets.leaders.falkner] }} />
       <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 text-center font-pixel text-[12px] leading-5 text-text-dim">
         <p>테스트 전투 · 관장 비상</p>
       </div>
