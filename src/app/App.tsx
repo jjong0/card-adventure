@@ -1,7 +1,9 @@
-// 타이틀 → (새 게임 | 이어하기) → 게임. 주소에 ?test=battle을 붙이면 전투 연출 확인용 테스트 전투 (?moves=와 함께).
+// 타이틀 → (새 게임 | 이어하기) → 게임. 주소에 ?test=battle을 붙이면 전투 연출 확인용 테스트 전투 (?moves=와 함께),
+// ?test=talk&leader=falkner(또는 &rival=8)면 대화 화면 확인.
 import { useEffect, useState } from 'react';
 import { Stage } from '../components/Stage';
 import { BattleTestScreen } from '../features/battle-test/BattleTestScreen';
+import { DialogueTestScreen } from '../features/dialogue/DialogueTestScreen';
 import { NewGameScreen } from '../features/new-game/NewGameScreen';
 import { TitleScreen } from '../features/title/TitleScreen';
 import { startAutosave } from '../store/autosave';
@@ -9,7 +11,7 @@ import { useGameStore } from '../store/gameStore';
 import { requestPersist } from '../store/saveRepository';
 import { Game } from './Game';
 
-const testBattle = new URLSearchParams(window.location.search).get('test') === 'battle';
+const testMode = new URLSearchParams(window.location.search).get('test');
 
 export default function App() {
   const slot = useGameStore((s) => s.slot);
@@ -21,7 +23,8 @@ export default function App() {
     return startAutosave();
   }, []);
 
-  if (testBattle) return <Stage><BattleTestScreen /></Stage>;
+  if (testMode === 'battle') return <Stage><BattleTestScreen /></Stage>;
+  if (testMode === 'talk') return <Stage><DialogueTestScreen /></Stage>;
 
   let screen;
   if (slot !== null) screen = <Game key={slot} />;
