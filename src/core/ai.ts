@@ -137,6 +137,52 @@ function specialValue(state: BattleState, me: BattleMon, foe: BattleMon, mv: Mov
     case 'detect':
       // 상대가 턴 끝 데미지를 받고 있을 때만 시간을 번다
       return me.vol.protectStreak === 0 && (foe.vol.seeded || foe.vol.cursed || foe.ailment === 'toxic' || foe.vol.trapTurns > 0) ? hp * 0.08 : -1;
+    case 'belly-drum':
+      return mine >= 0.75 && threat < 0.25 && me.stages.atk < 2 ? best.damage * 2.5 : -1;
+    case 'stockpile':
+      return mine >= 0.7 && threat < 0.3 && me.vol.stockpile < 2 ? best.damage * 0.8 : -1;
+    case 'tailwind':
+      // 순풍으로 앞지를 수 있을 때
+      return state.enemy.tailwind === 0 && speed(me) <= speed(foe) && speed(me) * 2 > speed(foe) && safe ? hp * 0.15 : -1;
+    case 'trick-room':
+      return state.trickRoom === 0 && speed(me) < speed(foe) && safe ? hp * 0.18 : -1;
+    case 'aqua-ring':
+      return !me.vol.aquaRing && safe && mine < 0.9 ? me.stats.hp * 0.1 : -1;
+    case 'pain-split':
+      return me.currentHp < foe.currentHp * 0.6 ? (foe.currentHp - me.currentHp) / 2 : -1;
+    case 'destiny-bond':
+      // 먼저 움직이는데 이번 턴에 쓰러질 것 같으면 같이 데려간다
+      return threat >= 1 && speed(me) > speed(foe) ? foe.currentHp : -1;
+    case 'memento':
+      return mine < 0.25 && threat >= 1 ? hp * 0.3 : -1;
+    case 'haze':
+    case 'psych-up': {
+      const ups = Object.values(foe.stages).reduce((a, b) => a + Math.max(0, b), 0);
+      return ups >= 2 ? hp * 0.25 : -1;
+    }
+    case 'psycho-shift':
+      return me.ailment !== 'none' && foe.ailment === 'none' ? hp * 0.25 : -1;
+    case 'sleep-talk':
+      // 잠들어 있으면 잠꼬대만 쓸 수 있다
+      return me.ailment === 'sleep' && me.sleepTurns > 0 ? hp : -1;
+    case 'metronome':
+    case 'assist':
+    case 'nature-power':
+      return best.damage * 0.7 || hp * 0.1;
+    case 'safeguard':
+    case 'lock-on':
+    case 'spite':
+    case 'magnet-rise':
+    case 'gravity':
+    case 'conversion':
+    case 'conversion-2':
+    case 'mimic':
+    case 'teleport':
+    case 'splash':
+    case 'skill-swap':
+    case 'role-play':
+    case 'gastro-acid':
+    case 'helping-hand':
     case 'endure':
     case 'focus-energy':
     case 'disable':
@@ -188,6 +234,11 @@ function pickMove(state: BattleState, dex: Dex, level: Smart): string {
   const foe = state.player.party[state.player.activeIdx];
   const usable = usableMoves(me, dex.moves);
   if (!usable.length) return me.card.moves[0] ?? 'struggle';
+  // 잠들어 있으면 잠꼬대 말고는 아무것도 나가지 않는다
+  if (me.ailment === 'sleep' && me.sleepTurns > 0) {
+    const talk = usable.find((id) => dex.moves[id].slug === 'sleep-talk');
+    if (talk) return talk;
+  }
   const threat = threatTo(me, foe, dex);
   const best = bestAttack(me, foe, dex);
   const outspeeds = speed(foe) > speed(me);
