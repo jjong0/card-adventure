@@ -1,10 +1,11 @@
 // src/core/battle-status.test.ts  (vitest)
-// 변화기 묶음: 방어·버티기, 벽, 날씨, 씨뿌리기, 저주, 사슬묶기, 헤롱헤롱, 기충전, 잠자기, 대타출동, 조이기, 하품, 울부짖기
+// 변화기 묶음: 방어·버티기, 벽, 날씨, 씨뿌리기, 저주, 사슬묶기, 헤롱헤롱, 기충전, 잠자기, 대타출동, 조이기, 하품, 울부짖기,
+// 설치기(스텔스록·압정뿌리기·독압정)와 고속스핀, 검은눈빛, 앙코르, 배턴터치
 import { describe, expect, it } from 'vitest';
 import speciesList from '../data/species.json';
 import moves from '../data/moves.json';
 import typeChart from '../data/typeChart.json';
-import { battle, createBattle, type BattleOptions } from './battle';
+import { battle, canEscape, createBattle, type BattleOptions } from './battle';
 import { usableMoves } from './heldItems';
 import type { BattleAction, BattleState, Card, Dex, Move, Species, TypeChart } from './types';
 
@@ -216,5 +217,86 @@ describe('기충전·잠자기·대타출동·울부짖기', () => {
     expect(trainer.enemy.activeIdx).toBe(1);
     const wild = battle(start([card('143', 50, ['roar'])], [card('1', 20, ['growl'])], 1, { wild: true }), use('roar'), dex);
     expect(wild.log.join('\n')).toContain('실패');
+  });
+});
+
+describe('설치기', () => {
+  it('스텔스록: 들어오는 포켓몬이 바위 상성 × 1/8을 받는다 (리자몽 4배 → 1/2)', () => {
+    const s1 = battle(start([card('76', 50, ['stealth-rock', 'roar'])], [card('143', 50, ['growl']), card('6', 50, ['growl'])]), use('stealth-rock'), dex);
+    expect(s1.enemy.hazards.stealthRock).toBe(true);
+    const s2 = battle(s1, use('roar'), dex);
+    expect(s2.enemy.activeIdx).toBe(1);
+    expect(foe(s2).currentHp).toBe(foe(s2).stats.hp - Math.floor(foe(s2).stats.hp / 2));
+  });
+
+  it('압정뿌리기는 3겹까지, 비행 타입은 밟지 않는다', () => {
+    const s0 = start([card('143', 50, ['roar'])], [card('1', 50, ['growl']), card('18', 50, ['growl'])]);
+    s0.enemy.hazards.spikes = 3;
+    const s = battle(s0, use('roar'), dex);
+    expect(foe(s).currentHp).toBe(foe(s).stats.hp); // 피존투(비행)
+    const t0 = start([card('143', 50, ['spikes'])], [card('1', 50, ['growl'])]);
+    t0.enemy.hazards.spikes = 3;
+    expect(battle(t0, use('spikes'), dex).log.join('\n')).toContain('실패');
+  });
+
+  it('독압정 2겹: 맹독, 독 타입이 들어오면 걷어낸다', () => {
+    const s0 = start([card('143', 50, ['roar'])], [card('143', 50, ['growl'], 'a'), card('4', 50, ['growl'])]);
+    s0.enemy.hazards.toxicSpikes = 2;
+    expect(foe(battle(s0, use('roar'), dex)).ailment).toBe('toxic');
+    const t0 = start([card('143', 50, ['roar'])], [card('143', 50, ['growl'], 'a'), card('1', 50, ['growl'])]);
+    t0.enemy.hazards.toxicSpikes = 2;
+    const t = battle(t0, use('roar'), dex);
+    expect(foe(t).ailment).toBe('none');
+    expect(t.enemy.hazards.toxicSpikes).toBe(0);
+  });
+
+  it('쓰러진 뒤 들어온 포켓몬도 설치기를 밟고, 그걸로 쓰러질 수 있다', () => {
+    const s0 = start([card('445', 100, ['earthquake'])], [card('4', 5, ['growl']), card('6', 50, ['growl'])]);
+    s0.enemy.hazards.stealthRock = true;
+    s0.enemy.party[1].currentHp = 10;
+    const s = battle(s0, use('earthquake'), dex);
+    expect(s.result).toBe('win');
+    expect(s.knockouts).toHaveLength(2);
+  });
+
+  it('고속스핀: 우리 편 설치기를 걷어낸다', () => {
+    const s0 = start([card('91', 50, ['rapid-spin'])], [card('143', 50, ['growl'])]);
+    s0.player.hazards = { stealthRock: true, spikes: 2, toxicSpikes: 1 };
+    const s = findTurn(() => structuredClone(s0), use('rapid-spin'), (x) => foe(x).currentHp < foe(x).stats.hp);
+    expect(s.player.hazards).toEqual({ stealthRock: false, spikes: 0, toxicSpikes: 0 });
+  });
+});
+
+describe('검은눈빛·앙코르·배턴터치', () => {
+  it('검은눈빛: 교체할 수 없고 교체 행동은 무시된다, 고스트는 걸리지 않는다', () => {
+    const s0 = start([card('143', 50, ['tackle']), card('1', 50, ['tackle'])], [card('94', 50, ['mean-look'])]);
+    const s1 = battle(s0, use('tackle'), dex);
+    expect(me(s1).vol.cantEscape).toBe(true);
+    expect(canEscape(me(s1))).toBe(false);
+    expect(battle(s1, { kind: 'switch', toIdx: 1 }, dex)).toBe(s1);
+    const ghost = battle(start([card('143', 50, ['mean-look'])], [card('94', 50, ['growl'])]), use('mean-look'), dex);
+    expect(foe(ghost).vol.cantEscape).toBe(false);
+  });
+
+  it('앙코르: 상대가 마지막에 쓴 기술만 쓰게 되고, 이번 턴에 고른 기술도 그걸로 바뀐다', () => {
+    // 쥬피썬더가 먼저 움직인다. 상대(보통 AI)는 몸통박치기를 골랐지만 울음소리가 나간다
+    const s0 = start([card('135', 50, ['encore'])], [card('1', 50, ['growl', 'tackle'])]);
+    s0.enemy.party[0].vol.lastMoveId = moveId('growl');
+    const s = battle(s0, use('encore'), dex);
+    expect(foe(s).vol.encore?.moveId).toBe(moveId('growl'));
+    expect(usableMoves(foe(s), dex.moves)).toEqual([moveId('growl')]);
+    expect(s.log.join('\n')).toContain('이상해씨의 울음소리!');
+    expect(me(s).currentHp).toBe(me(s).stats.hp);
+  });
+
+  it('배턴터치: 고른 포켓몬에게 랭크 변화와 대타를 넘긴다', () => {
+    const s0 = start([card('143', 50, ['baton-pass'], 'a'), card('1', 50, ['tackle'], 'b'), card('4', 50, ['tackle'], 'c')], [card('16', 5, ['harden'])]);
+    s0.player.party[0].stages.atk = 2;
+    s0.player.party[0].vol.substitute = 30;
+    const s = battle(s0, { kind: 'move', moveId: moveId('baton-pass'), toIdx: 2 }, dex);
+    expect(s.player.activeIdx).toBe(2);
+    expect(me(s).stages.atk).toBe(2);
+    expect(me(s).vol.substitute).toBe(30);
+    expect(s.player.party[0].stages.atk).toBe(0);
   });
 });

@@ -177,6 +177,10 @@ export interface Volatile {
   trapTurns: number;
   /** 하품: 0이 되는 턴 끝에 잠든다 (0 = 없음) */
   yawnTurns: number;
+  /** 검은눈빛·블록·거미집: 교체·도망 불가 */
+  cantEscape: boolean;
+  /** 앙코르: 이 기술만 쓸 수 있다 */
+  encore: { moveId: string; turns: number } | null;
 }
 
 export type Weather = 'sun' | 'rain' | 'sand' | 'hail';
@@ -197,6 +201,16 @@ export interface BattleSide {
   activeIdx: number;
   /** 리플렉터(물리)·빛의장막(특수) 남은 턴 */
   screens: { reflect: number; lightScreen: number };
+  /** 이 편에 깔린 설치기 (들어오는 포켓몬이 맞는다) */
+  hazards: Hazards;
+}
+
+export interface Hazards {
+  stealthRock: boolean;
+  /** 압정뿌리기 겹 수 0~3 */
+  spikes: number;
+  /** 독압정 겹 수 0~2 (1겹 독, 2겹 맹독) */
+  toxicSpikes: number;
 }
 
 export interface BattleState {
@@ -257,7 +271,8 @@ export interface Dex {
 export type HeldItemTier = 'common' | 'uncommon' | 'rare';
 
 export type BattleAction =
-  | { kind: 'move'; moveId: string }
+  /** toIdx: 배턴터치로 넘겨줄 포켓몬 (없으면 엔진이 고른다) */
+  | { kind: 'move'; moveId: string; toIdx?: number }
   | { kind: 'switch'; toIdx: number }
   /** 가방 약 사용 (플레이어만). PP 회복약 중 기술 1개용은 moveId가 필요하다 */
   | { kind: 'item'; itemId: string; targetIdx: number; moveId?: string };

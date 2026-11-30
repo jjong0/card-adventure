@@ -67,6 +67,25 @@ describe('연출 재생', () => {
     }
   });
 
+  it('설치기로 HP가 깎이거나 쓰러져도 이벤트 재생 결과가 엔진과 같다', () => {
+    let s = createBattle(
+      [card('76', 50, ['stealth-rock', 'toxic-spikes', 'roar', 'earthquake'])],
+      [card('6', 30, ['ember']), card('143', 30, ['tackle']), card('4', 20, ['ember'])],
+      dex, 9,
+    );
+    for (const act of ['stealth-rock', 'toxic-spikes', 'roar', 'roar', 'earthquake', 'earthquake', 'earthquake', 'earthquake']) {
+      if (s.result !== 'ongoing') break;
+      const prev = s;
+      s = battle(s, { kind: 'move', moveId: moveId(act) }, dex);
+      const end = s.events.reduce(applyEvent, shownBefore(prev, false));
+      for (const side of ['player', 'enemy'] as const) {
+        expect(end[side].activeIdx).toBe(s[side].activeIdx);
+        expect(end[side].mons.map((m) => m.hp)).toEqual(s[side].party.map((m) => m.currentHp));
+        expect(end[side].mons.map((m) => m.ailment)).toEqual(s[side].party.map((m) => m.ailment));
+      }
+    }
+  });
+
   it('기절하면 그 쪽 스프라이트를 숨기고 faint 연출 신호', () => {
     const s0 = createBattle([card('445', 100, ['earthquake'])], [card('4', 5, ['ember']), card('7', 5, ['bubble'])], dex, 1);
     const s1 = battle(s0, { kind: 'move', moveId: moveId('earthquake') }, dex);

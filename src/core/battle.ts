@@ -1,6 +1,6 @@
 // src/core/battle.ts
 // 순수 전투 엔진: battle(state, action, dex) → 새 state
-// 데미지 공식·랭크·급소·상태이상은 5세대 이후 원작 기준 (날씨·특성·필드는 미구현)
+// 데미지 공식·랭크·급소·상태이상·날씨·설치기는 5세대 이후 원작 기준 (특성은 미구현)
 // 지닌 도구 효과 수치는 heldItems.ts
 import { effectiveIvs } from './card';
 import { smartEnemyAction } from './ai';
@@ -12,7 +12,7 @@ import {
 } from './heldItems';
 import type {
   AiLevel, BattleAction, BattleEvent, BattleMon, BattleSide, BattleStat, BattleState, Card, Dex,
-  ElementType, Move, MoveCategory, Side, Stats, Volatile, Weather,
+  ElementType, Hazards, Move, MoveCategory, Side, Stats, Volatile, Weather,
 } from './types';
 
 type Rng = () => number;
@@ -139,8 +139,18 @@ export function createBattleMon(card: Card, dex: Dex): BattleMon {
 export function freshVolatile(): Volatile {
   return {
     protected: false, protectStreak: 0, enduring: false, substitute: 0, seeded: false, cursed: false,
-    infatuated: false, focusEnergy: false, disabled: null, lastMoveId: null, trapTurns: 0, yawnTurns: 0,
+    infatuated: false, focusEnergy: false, disabled: null, lastMoveId: null, trapTurns: 0, yawnTurns: 0, cantEscape: false, encore: null,
   };
+}
+
+export function noHazards(): Hazards {
+  return { stealthRock: false, spikes: 0, toxicSpikes: 0 };
+}
+
+/** 교체·도망할 수 있는지. 검은눈빛류와 조이기류는 막고, 고스트 타입은 빠져나간다 (6세대 이후) */
+export function canEscape(mon: BattleMon): boolean {
+  if (mon.types.includes('ghost')) return true;
+  return !mon.vol.cantEscape && mon.vol.trapTurns === 0;
 }
 
 /** 지금 마주한 두 포켓몬을 서로의 facedBy에 기록 (경험치 분배용, 쓰러진 쪽은 제외) */
@@ -186,8 +196,8 @@ export function createBattle(playerCards: Card[], enemyCards: Card[], dex: Dex, 
     enemySwitchTurn: 0,
     itemsAllowed: opts.itemsAllowed ?? true,
     itemsUsed: [],
-    player: { party: player, activeIdx: lead, screens: { reflect: 0, lightScreen: 0 } },
-    enemy: { party: enemy, activeIdx: 0, screens: { reflect: 0, lightScreen: 0 } },
+    player: { party: player, activeIdx: lead, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards() },
+    enemy: { party: enemy, activeIdx: 0, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards() },
     weather: null,
     log: [],
     events: [],
@@ -631,7 +641,7 @@ function weatherMultiplier(state: BattleState, type: ElementType): number {
  * 특수 변화기 처리. 처리했으면 true (일반 변화기 흐름을 건너뛴다).
  * 방어·대타 판정은 호출하기 전에 끝난 상태다.
  */
-function specialStatus(state: BattleState, side: Side, move: Move, dex: Dex, rng: Rng, rec: Recorder): boolean {
+function specialStatus(state: BattleState, side: Side, move: Move, dex: Dex, rng: Rng, rec: Recorder, batonTo?: number): boolean {
   const userSide = state[side];
   const targetSide = state[side === 'player' ? 'enemy' : 'player'];
   const user = active(userSide);
@@ -716,12 +726,57 @@ function specialStatus(state: BattleState, side: Side, move: Move, dex: Dex, rng
       if (state.wild || !bench.length) return done();
       const pick = bench[Math.floor(rng() * bench.length)].i;
       rec.say(`${target.name}은(는) 끌려 나갔다!`);
-      switchIn(targetSide, pick, side === 'player' ? 'enemy' : 'player', rec);
+      switchIn(state, side === 'player' ? 'enemy' : 'player', pick, dex, rec);
+      return true;
+    }
+    case 'stealth-rock':
+      if (targetSide.hazards.stealthRock) return done();
+      targetSide.hazards.stealthRock = true;
+      return done(`${sideLabel(foeOf(side))}의 주변에 뾰족한 바위가 떠다니기 시작했다!`);
+    case 'spikes':
+      if (targetSide.hazards.spikes >= 3) return done();
+      targetSide.hazards.spikes++;
+      return done(`${sideLabel(foeOf(side))}의 발밑에 압정이 뿌려졌다!`);
+    case 'toxic-spikes':
+      if (targetSide.hazards.toxicSpikes >= 2) return done();
+      targetSide.hazards.toxicSpikes++;
+      return done(`${sideLabel(foeOf(side))}의 발밑에 독압정이 뿌려졌다!`);
+    case 'mean-look':
+    case 'block':
+    case 'spider-web':
+      if (target.vol.cantEscape || target.types.includes('ghost')) return done();
+      target.vol.cantEscape = true;
+      return done(`${target.name}은(는) 이제 도망칠 수 없다!`);
+    case 'encore': {
+      // 앙코르: 상대가 마지막에 쓴 기술만 3턴 동안 쓰게 한다 (5세대 이후)
+      const last = target.vol.lastMoveId;
+      const bad = !last || target.vol.encore || (target.pp[last] ?? 0) <= 0 || ['encore', 'struggle', 'mirror-move', 'transform'].includes(dex.moves[last]?.slug ?? '');
+      if (bad) return done();
+      target.vol.encore = { moveId: last, turns: 3 };
+      return done(`${target.name}은(는) 앙코르를 받았다!`);
+    }
+    case 'baton-pass': {
+      // 배턴터치: 랭크 변화·기충전·대타·씨뿌리기·저주·검은눈빛·혼란을 넘겨주고 교체한다
+      const bench = userSide.party.map((m, i) => ({ m, i })).filter(({ m, i }) => i !== userSide.activeIdx && m.currentHp > 0);
+      if (!bench.length) return done();
+      const to = bench.some(({ i }) => i === batonTo) ? batonTo! : bench.reduce((a, b) => (b.m.currentHp / b.m.stats.hp > a.m.currentHp / a.m.stats.hp ? b : a)).i;
+      const passed = {
+        stages: { ...user.stages }, confusedTurns: user.confusedTurns,
+        vol: { focusEnergy: user.vol.focusEnergy, substitute: user.vol.substitute, seeded: user.vol.seeded, cursed: user.vol.cursed, cantEscape: user.vol.cantEscape },
+      };
+      rec.say(`${user.name}은(는) ${userSide.party[to].name}에게 배턴을 넘겼다!`);
+      switchIn(state, side, to, dex, rec);
+      const next = active(userSide);
+      next.stages = passed.stages;
+      next.confusedTurns = passed.confusedTurns;
+      Object.assign(next.vol, passed.vol);
       return true;
     }
   }
   return false;
 }
+
+const foeOf = (side: Side): Side => (side === 'player' ? 'enemy' : 'player');
 
 /** 턴 끝: 날씨 데미지, 씨뿌리기, 저주, 조이기, 하품, 사슬묶기·벽·날씨 남은 턴 */
 function endOfTurnField(state: BattleState, rng: Rng, rec: Recorder) {
@@ -764,6 +819,13 @@ function endOfTurnField(state: BattleState, rng: Rng, rec: Recorder) {
         mon.sleepTurns = 1 + Math.floor(rng() * 3); // 1~3턴
         rec.emit({ type: 'status', side: me, ailment: 'sleep' });
         rec.say(`${mon.name}은(는) 잠들어 버렸다!`);
+      }
+    }
+    if (mon.vol.encore) {
+      mon.vol.encore.turns--;
+      if (mon.vol.encore.turns <= 0 || (mon.pp[mon.vol.encore.moveId] ?? 0) <= 0) {
+        mon.vol.encore = null;
+        rec.say(`${mon.name}의 앙코르 상태가 풀렸다!`);
       }
     }
     if (mon.vol.disabled) {
@@ -861,7 +923,7 @@ function applyStatChanges(move: Move, user: BattleMon, target: BattleMon, rng: R
   for (const { stat, change } of meta.statChanges) changeStage(who, stat, change, rec);
 }
 
-function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: Rng, rec: Recorder) {
+function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: Rng, rec: Recorder, batonTo?: number) {
   const userSide = state[side];
   const targetSide = state[side === 'player' ? 'enemy' : 'player'];
   const user = userSide.party[userSide.activeIdx];
@@ -870,6 +932,8 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
   // 고를 수 있는 기술이 하나도 없으면(PP 소진, 구애 고정 기술 PP 소진 등) 발버둥
   const usable = usableMoves(user, dex.moves);
   const hasPp = usable.length > 0;
+  // 앙코르: 이번 턴에 다른 기술을 골랐어도 앙코르 받은 기술이 나간다
+  if (user.vol.encore && usable.includes(user.vol.encore.moveId)) moveId = user.vol.encore.moveId;
   const move = hasPp ? dex.moves[moveId] : STRUGGLE;
   if (!move) return;
   if (hasPp && (user.pp[moveId] ?? 0) <= 0) {
@@ -901,7 +965,7 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
     const meta = move.meta;
     // 대타: 상대를 노리는 변화기는 대타에 막힌다 (울부짖기·날려버리기는 대타를 무시)
     if (targetsFoe && target.vol.substitute > 0 && move.slug !== 'roar' && move.slug !== 'whirlwind') return void rec.say('하지만 실패했다!');
-    if (specialStatus(state, side, move, dex, rng, rec)) return;
+    if (specialStatus(state, side, move, dex, rng, rec, batonTo)) return;
     if (!meta || UNSUPPORTED_STATUS.has(meta.category)) {
       rec.say('(아직 구현되지 않은 효과다)');
       return;
@@ -1067,6 +1131,14 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
       heal(rec, user, Math.floor((user.stats.hp * meta.healing) / 100));
     }
   }
+  // 고속스핀: 맞히면 우리 편 설치기·조이기·씨뿌리기를 걷어낸다
+  if (move.slug === 'rapid-spin' && total > 0 && user.currentHp > 0) {
+    const h = userSide.hazards;
+    if (h.stealthRock || h.spikes || h.toxicSpikes) rec.say(`${user.name}은(는) 발밑의 설치물을 날려버렸다!`);
+    userSide.hazards = noHazards();
+    user.vol.trapTurns = 0;
+    user.vol.seeded = false;
+  }
 
   // 공격한 쪽 도구: 조개껍질방울 준 데미지 1/8 회복, 생명의구슬 최대 HP 1/10 반동 (4세대)
   if (!isStruggle && total > 0 && user.currentHp > 0) {
@@ -1138,7 +1210,8 @@ function firstAlive(side: BattleSide) {
   return side.party.findIndex((m) => m.currentHp > 0);
 }
 
-function switchIn(side: BattleSide, idx: number, who: Side, rec: Recorder) {
+function switchIn(state: BattleState, who: Side, idx: number, dex: Dex, rec: Recorder) {
+  const side = state[who];
   const out = active(side);
   // 교체 시 랭크·혼란 초기화 (상태이상은 유지, 맹독 카운트는 초기화)
   out.stages = { ...ZERO_STAGES };
@@ -1151,6 +1224,39 @@ function switchIn(side: BattleSide, idx: number, who: Side, rec: Recorder) {
   rec.emit({ type: 'switchIn', side: who, idx });
   const name = side.party[idx].name;
   rec.say(who === 'player' ? `가랏! ${name}!` : `상대는 ${name}을(를) 내보냈다!`);
+  entryHazards(side, dex, rec);
+}
+
+/**
+ * 들어온 포켓몬이 설치기를 밟는다 (5세대 이후 수치).
+ * 스텔스록: 최대 HP 1/8 × 바위 상성, 압정뿌리기: 1/8·1/6·1/4, 독압정: 1겹 독·2겹 맹독.
+ * 비행 타입은 땅에 닿지 않아 압정류를 밟지 않고, 독 타입이 독압정 위에 내리면 걷어낸다.
+ */
+function entryHazards(side: BattleSide, dex: Dex, rec: Recorder) {
+  const mon = active(side);
+  const h = side.hazards;
+  const grounded = !mon.types.includes('flying');
+  if (h.stealthRock && mon.currentHp > 0) {
+    const dmg = Math.floor((mon.stats.hp * typeEffectiveness('rock', mon.types, dex)) / 8);
+    rec.say(`뾰족한 바위가 ${mon.name}에게 박혔다!`);
+    hurt(rec, mon, Math.max(1, dmg));
+  }
+  if (h.spikes > 0 && grounded && mon.currentHp > 0) {
+    const div = [0, 8, 6, 4][h.spikes];
+    rec.say(`${mon.name}은(는) 압정뿌리기의 데미지를 입었다!`);
+    hurt(rec, mon, Math.max(1, Math.floor(mon.stats.hp / div)));
+  }
+  if (h.toxicSpikes > 0 && grounded && mon.currentHp > 0) {
+    if (mon.types.includes('poison')) {
+      h.toxicSpikes = 0;
+      rec.say(`${mon.name}이(가) 독압정을 걷어냈다!`);
+    } else if (mon.ailment === 'none' && !mon.types.includes('steel')) {
+      mon.ailment = h.toxicSpikes >= 2 ? 'toxic' : 'poison';
+      mon.toxicCounter = 0;
+      rec.emit({ type: 'status', side: rec.sideOf(mon), ailment: mon.ailment });
+      rec.say(`${mon.name}은(는) ${h.toxicSpikes >= 2 ? '맹독' : '독'}에 걸렸다!`);
+    }
+  }
 }
 
 function endOfTurnDamage(mon: BattleMon, rec: Recorder) {
@@ -1171,29 +1277,35 @@ function endOfTurnDamage(mon: BattleMon, rec: Recorder) {
 }
 
 /** 쓰러짐 처리. 상대는 자동 교체, 플레이어는 pendingSwitch */
-function resolveFaints(state: BattleState, rec: Recorder) {
-  for (const who of ['enemy', 'player'] as const) {
-    const side = state[who];
-    const mon = active(side);
-    if (mon.currentHp > 0) continue;
-    if (who === 'player' && state.pendingSwitch) continue; // 이미 처리됨
-    rec.emit({ type: 'faint', side: who });
-    rec.say(`${who === 'enemy' ? '상대 ' : ''}${mon.name}은(는) 쓰러졌다!`);
-    // 4세대: 쓰러뜨린 시점에 살아 있는, 그 포켓몬과 싸운 아군만 경험치를 나눠 받는다
-    if (who === 'enemy') {
-      const participants = mon.facedBy.filter((i) => state.player.party[i].currentHp > 0);
-      state.knockouts.push({ enemyIdx: side.activeIdx, participants });
+function resolveFaints(state: BattleState, dex: Dex, rec: Recorder) {
+  // 새로 들어온 포켓몬이 설치기로 바로 쓰러질 수 있어 더 쓰러질 게 없을 때까지 반복한다
+  for (let guard = 0; guard < 16 && state.result === 'ongoing'; guard++) {
+    let any = false;
+    for (const who of ['enemy', 'player'] as const) {
+      const side = state[who];
+      const mon = active(side);
+      if (mon.currentHp > 0) continue;
+      if (who === 'player' && state.pendingSwitch) continue; // 이미 처리됨
+      any = true;
+      rec.emit({ type: 'faint', side: who });
+      rec.say(`${who === 'enemy' ? '상대 ' : ''}${mon.name}은(는) 쓰러졌다!`);
+      // 4세대: 쓰러뜨린 시점에 살아 있는, 그 포켓몬과 싸운 아군만 경험치를 나눠 받는다
+      if (who === 'enemy') {
+        const participants = mon.facedBy.filter((i) => state.player.party[i].currentHp > 0);
+        state.knockouts.push({ enemyIdx: side.activeIdx, participants });
+      }
+      const next = firstAlive(side);
+      if (next === -1) {
+        state.result = who === 'enemy' ? 'win' : 'lose';
+        rec.say(who === 'enemy' ? '승리했다!' : '눈앞이 깜깜해졌다...');
+        return;
+      }
+      if (who === 'enemy') {
+        switchIn(state, 'enemy', next, dex, rec);
+        markFaced(state);
+      } else state.pendingSwitch = true;
     }
-    const next = firstAlive(side);
-    if (next === -1) {
-      state.result = who === 'enemy' ? 'win' : 'lose';
-      rec.say(who === 'enemy' ? '승리했다!' : '눈앞이 깜깜해졌다...');
-      return;
-    }
-    if (who === 'enemy') {
-      switchIn(side, next, 'enemy', rec);
-      markFaced(state);
-    } else state.pendingSwitch = true;
+    if (!any) return;
   }
 }
 
@@ -1218,18 +1330,17 @@ export function battle(prev: BattleState, action: BattleAction, dex: Dex): Battl
 
   if (state.pendingSwitch) {
     if (action.kind !== 'switch' || state.player.party[action.toIdx]?.currentHp <= 0) return prev;
-    state.player.activeIdx = action.toIdx;
-    rec.emit({ type: 'switchIn', side: 'player', idx: action.toIdx });
-    rec.say(`가랏! ${active(state.player).name}!`);
     state.pendingSwitch = false;
+    switchIn(state, 'player', action.toIdx, dex, rec);
     markFaced(state);
+    if (active(state.player).currentHp <= 0) resolveFaints(state, dex, rec); // 설치기로 쓰러짐
     state.seed = Math.floor(rng() * 2 ** 32);
     return finalize(state);
   }
 
   if (action.kind === 'switch') {
     const t = state.player.party[action.toIdx];
-    if (!t || t.currentHp <= 0 || action.toIdx === state.player.activeIdx) return prev;
+    if (!t || t.currentHp <= 0 || action.toIdx === state.player.activeIdx || !canEscape(active(state.player))) return prev;
   } else if (action.kind === 'item') {
     const target = state.player.party[action.targetIdx];
     if (!state.itemsAllowed || !target || bagItemProblem(target, action.itemId, dex.moves, action.moveId)) return prev;
@@ -1278,16 +1389,16 @@ export function battle(prev: BattleState, action: BattleAction, dex: Dex): Battl
     const me = active(state[side]);
     if (me !== actors[i] || me.currentHp <= 0) continue;
     if (act.kind === 'switch') {
-      switchIn(state[side], act.toIdx, side, rec);
+      switchIn(state, side, act.toIdx, dex, rec);
       if (side === 'enemy') state.enemySwitchTurn = state.turn;
     } else if (act.kind === 'item') useBagItem(state, act, dex, rec);
-    else useMove(state, side, act.moveId, dex, rng, rec);
+    else useMove(state, side, act.moveId, dex, rng, rec, act.toIdx);
     checkBerries(active(state.player), dex, rec);
     checkBerries(active(state.enemy), dex, rec);
     markFaced(state);
     // 행동 중 쓰러진 쪽 확인 (상대 쓰러지면 남은 행동 생략)
     if (active(state.player).currentHp <= 0 || active(state.enemy).currentHp <= 0) {
-      resolveFaints(state, rec);
+      resolveFaints(state, dex, rec);
       if (state.result !== 'ongoing' || state.pendingSwitch) break;
     }
   }
@@ -1299,7 +1410,7 @@ export function battle(prev: BattleState, action: BattleAction, dex: Dex): Battl
       checkBerries(mon, dex, rec);
     }
     endOfTurnField(state, rng, rec);
-    resolveFaints(state, rec);
+    resolveFaints(state, dex, rec);
   }
 
   state.turn++;
