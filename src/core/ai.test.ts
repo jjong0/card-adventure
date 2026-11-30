@@ -77,3 +77,19 @@ describe('기술 고르기', () => {
     expect(smartEnemyAction(s, dex, 'smart')).toEqual({ kind: 'move', moveId: moveId('swords-dance') });
   });
 });
+
+describe('고유 효과 변화기', () => {
+  it('안전하고 내 벤치가 남았으면 스텔스록을 깐다, 이미 깔렸으면 공격', () => {
+    // 상대 딱구리 vs 내 강철톤(바위 기술 반감, 몸통박치기로 딱구리에게 거의 피해 없음) + 벤치 2마리
+    const s = battleOf([card('208', 40, ['tackle']), card('16', 10, ['tackle']), card('19', 10, ['tackle'])], [card('76', 50, ['stealth-rock', 'rock-throw'])]);
+    expect(smartEnemyAction(s, dex, 'smart')).toEqual({ kind: 'move', moveId: moveId('stealth-rock') });
+    s.player.hazards.stealthRock = true;
+    expect(smartEnemyAction(s, dex, 'smart')).toEqual({ kind: 'move', moveId: moveId('rock-throw') });
+  });
+
+  it('검은눈빛에 묶이면 교체하지 않는다', () => {
+    const s = battleOf([card('6', 50, ['flamethrower'])], [card('3', 45, ['razor-leaf']), card('9', 45, ['surf'])]);
+    s.enemy.party[0].vol.cantEscape = true;
+    expect(smartEnemyAction(s, dex, 'smart').kind).toBe('move');
+  });
+});

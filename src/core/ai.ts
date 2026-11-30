@@ -3,13 +3,13 @@
 //
 // smart (어려움)
 //   - 교체: 지금 포켓몬이 크게 맞고(남은 HP의 60% 이상) 거의 못 때리면(상대 HP의 1/3 미만), 더 잘 싸울 벤치 포켓몬으로
-//   - 변화기: 버틸 만할 때 상태이상(잠듦·마비 > 맹독·화상 > 혼란), 안전할 때 능력 올리기, HP가 낮으면 회복기
+//   - 변화기: 버틸 만할 때 상태이상(잠듦·마비 > 맹독·화상 > 혼란), 안전할 때 능력 올리기·설치기·대타, HP가 낮으면 회복기·잠자기
 //   - 선공기로 쓰러뜨릴 수 있으면 선공기
 // expert (익스트림)
 //   - smart + 스피드를 읽는다: 상대가 먼저 움직여 나를 쓰러뜨릴 수 있고 내가 먼저 쓰러뜨릴 수 없으면 버틸 포켓몬으로 교체
 //   - 내가 먼저 움직여 쓰러뜨릴 수 있으면 망설이지 않는다. 쓰러질 상황에서는 변화기를 쓰지 않는다
 // 교체는 연달아 하지 않는다 (지난 턴에 교체했으면 이번 턴은 싸운다).
-import { expectedDamage, isSelfTarget, typeEffectiveness } from './battle';
+import { canEscape, expectedDamage, isSelfTarget, typeEffectiveness } from './battle';
 import { usableMoves } from './heldItems';
 import type { BattleAction, BattleMon, BattleState, Dex, Move } from './types';
 
@@ -74,6 +74,7 @@ function bestBench(state: BattleState, dex: Dex): { idx: number; score: number; 
 function switchChoice(state: BattleState, dex: Dex, level: Smart): BattleAction | null {
   if (state.enemySwitchTurn >= state.turn - 1 && state.enemySwitchTurn > 0) return null;
   const me = state.enemy.party[state.enemy.activeIdx];
+  if (!canEscape(me)) return null;
   const foe = state.player.party[state.player.activeIdx];
   const threat = threatTo(me, foe, dex);
   const offense = offenseOn(me, foe, dex);
@@ -92,10 +93,72 @@ function switchChoice(state: BattleState, dex: Dex, level: Smart): BattleAction 
   return null;
 }
 
+/**
+ * 고유 효과 변화기의 가치 (설치기·벽·대타·잠자기·저주·앙코르·울부짖기 등). 해당 없으면 null.
+ * 값은 statusValue와 같은 단위(상대 HP 기준 어림)이고, 쓸 이유가 없으면 −1.
+ */
+function specialValue(state: BattleState, me: BattleMon, foe: BattleMon, mv: Move, dex: Dex, threat: number, best: Best): number | null {
+  const hp = foe.stats.hp;
+  const mine = me.currentHp / me.stats.hp;
+  const foeSide = state.player;
+  const foeBench = foeSide.party.filter((m, i) => i !== foeSide.activeIdx && m.currentHp > 0).length;
+  const safe = threat < 0.4;
+  switch (mv.slug) {
+    // 설치기: 상대 벤치가 많을수록 값지다
+    case 'stealth-rock':
+      return !foeSide.hazards.stealthRock && foeBench > 0 && safe ? hp * 0.1 * Math.min(3, foeBench) : -1;
+    case 'spikes':
+      return foeSide.hazards.spikes < 3 && foeBench > 0 && safe ? hp * 0.06 * Math.min(3, foeBench) : -1;
+    case 'toxic-spikes':
+      return foeSide.hazards.toxicSpikes < 2 && foeBench > 0 && safe ? hp * 0.05 * Math.min(3, foeBench) : -1;
+    case 'reflect':
+    case 'light-screen': {
+      const key = mv.slug === 'reflect' ? 'reflect' : 'lightScreen';
+      return state.enemy.screens[key] === 0 && threat >= 0.2 && threat < 0.7 ? hp * 0.15 : -1;
+    }
+    case 'substitute':
+      return me.vol.substitute === 0 && mine > 0.6 && threat < 0.25 ? hp * 0.2 : -1;
+    case 'rest':
+      return mine < 0.4 && threat < 0.6 && me.ailment !== 'sleep' ? (me.stats.hp - me.currentHp) * 0.7 : -1;
+    case 'curse':
+      if (me.types.includes('ghost')) return !foe.vol.cursed && mine > 0.6 && safe ? hp * 0.25 : -1;
+      return mine >= 0.7 && threat < 0.3 && me.stages.atk < 2 ? best.damage * 1.2 : -1;
+    case 'encore': {
+      // 상대가 방금 변화기를 썼으면 그 기술에 묶어 둔다
+      const last = foe.vol.lastMoveId;
+      return last && !foe.vol.encore && safe && dex.moves[last]?.category === 'status' ? hp * 0.2 : -1;
+    }
+    case 'roar':
+    case 'whirlwind': {
+      const ups = Object.values(foe.stages).reduce((a, b) => a + Math.max(0, b), 0);
+      return ups >= 2 && foeBench > 0 ? hp * 0.3 : -1;
+    }
+    case 'protect':
+    case 'detect':
+      // 상대가 턴 끝 데미지를 받고 있을 때만 시간을 번다
+      return me.vol.protectStreak === 0 && (foe.vol.seeded || foe.vol.cursed || foe.ailment === 'toxic' || foe.vol.trapTurns > 0) ? hp * 0.08 : -1;
+    case 'endure':
+    case 'focus-energy':
+    case 'disable':
+    case 'mean-look':
+    case 'block':
+    case 'spider-web':
+    case 'baton-pass':
+    case 'sunny-day':
+    case 'rain-dance':
+    case 'sandstorm':
+    case 'hail':
+      return -1;
+  }
+  return null;
+}
+
 /** 변화기의 가치 (데미지와 같은 단위: 상대 HP 기준 어림). 쓸 이유가 없으면 −1 */
-function statusValue(me: BattleMon, foe: BattleMon, mv: Move, dex: Dex, threat: number, best: Best): number {
+function statusValue(state: BattleState, me: BattleMon, foe: BattleMon, mv: Move, dex: Dex, threat: number, best: Best): number {
   const meta = mv.meta;
   if (!meta) return -1;
+  const special = specialValue(state, me, foe, mv, dex, threat, best);
+  if (special !== null) return special;
   const acc = (mv.accuracy ?? 100) / 100;
   // 회복기: HP 절반 아래이고 한 방에 쓰러지지 않을 때
   if (meta.category === 'heal' && isSelfTarget(mv)) {
@@ -137,7 +200,7 @@ function pickMove(state: BattleState, dex: Dex, level: Smart): string {
     const mv = dex.moves[id];
     let score: number;
     if (mv.category === 'status') {
-      score = doomed ? -1 : statusValue(me, foe, mv, dex, threat, best);
+      score = doomed ? -1 : statusValue(state, me, foe, mv, dex, threat, best);
     } else {
       const raw = expectedDamage(me, foe, mv, dex);
       const ko = raw >= foe.currentHp;
