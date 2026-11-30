@@ -152,7 +152,34 @@ export interface BattleMon {
   choiceLock: string | null;                  // 구애 도구로 고정된 기술 (교체하면 풀림)
   /** 파괴광선류를 맞힌 다음 턴: 반동으로 움직일 수 없다 */
   mustRecharge: boolean;
+  /** 교체하면 사라지는 일시 상태 (방어·대타·씨뿌리기 등) */
+  vol: Volatile;
 }
+
+/** 포켓몬별 일시 상태. 교체하면 모두 초기화된다 */
+export interface Volatile {
+  /** 이번 턴 방어·판별로 몸을 지킴 */
+  protected: boolean;
+  /** 방어·판별·버티기를 연달아 쓴 횟수 (성공 확률 1/3^n) */
+  protectStreak: number;
+  /** 이번 턴 버티기: 쓰러질 공격을 HP 1로 버틴다 */
+  enduring: boolean;
+  /** 대타 남은 HP (0 = 없음) */
+  substitute: number;
+  seeded: boolean;
+  cursed: boolean;
+  infatuated: boolean;
+  focusEnergy: boolean;
+  disabled: { moveId: string; turns: number } | null;
+  /** 마지막으로 쓴 기술 (사슬묶기 대상) */
+  lastMoveId: string | null;
+  /** 김밥말이·회오리불꽃 등에 조인 남은 턴 */
+  trapTurns: number;
+  /** 하품: 0이 되는 턴 끝에 잠든다 (0 = 없음) */
+  yawnTurns: number;
+}
+
+export type Weather = 'sun' | 'rain' | 'sand' | 'hail';
 
 export type Side = 'player' | 'enemy';
 
@@ -168,6 +195,8 @@ export type AiLevel = 'random' | 'basic' | 'smart' | 'expert';
 export interface BattleSide {
   party: BattleMon[];
   activeIdx: number;
+  /** 리플렉터(물리)·빛의장막(특수) 남은 턴 */
+  screens: { reflect: number; lightScreen: number };
 }
 
 export interface BattleState {
@@ -185,6 +214,8 @@ export interface BattleState {
   itemsUsed: string[];
   player: BattleSide;
   enemy: BattleSide;
+  /** 날씨 (쾌청·비바라기·모래바람·싸라기눈, 5턴) */
+  weather: { kind: Weather; turns: number } | null;
   log: string[];
   /** 마지막 battle()/createBattle() 호출에서 생긴 연출 이벤트 (호출마다 새로 채움, 누적 아님) */
   events: BattleEvent[];

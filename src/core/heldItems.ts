@@ -108,13 +108,14 @@ export function resistBerryTriggers(item: string | null, moveType: ElementType, 
 }
 
 /**
- * 지금 고를 수 있는 기술 (PP가 남은 것 중). 구애 도구는 처음 쓴 기술로 고정되고, 돌격조끼는 변화기를 쓸 수 없다.
+ * 지금 고를 수 있는 기술 (PP가 남은 것 중). 구애 도구는 처음 쓴 기술로 고정되고, 돌격조끼는 변화기를 쓸 수 없고, 사슬묶기된 기술도 빠진다.
  * 비어 있으면 발버둥을 쓴다.
  */
 export function usableMoves(mon: BattleMon, moves: Record<string, Move>): string[] {
   const withPp = mon.card.moves.filter((id) => (mon.pp[id] ?? 0) > 0 && moves[id]);
   return withPp.filter((id) => {
     if (mon.choiceLock && id !== mon.choiceLock) return false;
+    if (mon.vol?.disabled?.moveId === id) return false; // 사슬묶기
     if (mon.item === 'assault-vest' && moves[id].category === 'status') return false;
     return true;
   });
