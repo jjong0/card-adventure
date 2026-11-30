@@ -48,6 +48,25 @@ describe('연출 재생', () => {
     }
   });
 
+  it('변화기(대타·씨뿌리기·저주·날씨·조이기) 턴도 이벤트 재생 결과가 엔진과 같다', () => {
+    let s = createBattle(
+      [card('94', 40, ['substitute', 'curse', 'sandstorm', 'protect']), card('1', 40, ['leech-seed'])],
+      [card('23', 40, ['wrap', 'leech-seed', 'yawn']), card('143', 40, ['rest', 'tackle'])],
+      dex, 5, { ai: 'random' },
+    );
+    for (const act of ['substitute', 'curse', 'sandstorm', 'protect', 'substitute', 'curse', 'protect', 'sandstorm']) {
+      if (s.result !== 'ongoing') break;
+      const prev = s;
+      s = battle(s, s.pendingSwitch ? { kind: 'switch', toIdx: 1 } : { kind: 'move', moveId: moveId(s.player.activeIdx === 1 ? 'leech-seed' : act) }, dex);
+      const end = s.events.reduce(applyEvent, shownBefore(prev, false));
+      for (const side of ['player', 'enemy'] as const) {
+        expect(end[side].activeIdx).toBe(s[side].activeIdx);
+        expect(end[side].mons.map((m) => m.hp)).toEqual(s[side].party.map((m) => m.currentHp));
+        expect(end[side].mons.map((m) => m.ailment)).toEqual(s[side].party.map((m) => m.ailment));
+      }
+    }
+  });
+
   it('기절하면 그 쪽 스프라이트를 숨기고 faint 연출 신호', () => {
     const s0 = createBattle([card('445', 100, ['earthquake'])], [card('4', 5, ['ember']), card('7', 5, ['bubble'])], dex, 1);
     const s1 = battle(s0, { kind: 'move', moveId: moveId('earthquake') }, dex);

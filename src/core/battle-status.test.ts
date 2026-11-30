@@ -1,0 +1,220 @@
+// src/core/battle-status.test.ts  (vitest)
+// 변화기 묶음: 방어·버티기, 벽, 날씨, 씨뿌리기, 저주, 사슬묶기, 헤롱헤롱, 기충전, 잠자기, 대타출동, 조이기, 하품, 울부짖기
+import { describe, expect, it } from 'vitest';
+import speciesList from '../data/species.json';
+import moves from '../data/moves.json';
+import typeChart from '../data/typeChart.json';
+import { battle, createBattle, type BattleOptions } from './battle';
+import { usableMoves } from './heldItems';
+import type { BattleAction, BattleState, Card, Dex, Move, Species, TypeChart } from './types';
+
+const dex: Dex = {
+  species: Object.fromEntries((speciesList as Species[]).map((s) => [s.id, s])),
+  moves: moves as unknown as Record<string, Move>,
+  typeChart: typeChart as TypeChart,
+};
+const moveId = (slug: string) => Object.values(dex.moves).find((m) => m.slug === slug)!.id;
+const IV31 = { hp: 31, atk: 31, def: 31, spAtk: 31, spDef: 31, spd: 31 };
+const ZERO = { hp: 0, atk: 0, def: 0, spAtk: 0, spDef: 0, spd: 0 };
+const card = (speciesId: string, level: number, slugs: string[], uid = `${speciesId}-${level}`): Card => ({
+  uid, speciesId, lineId: speciesId, level, exp: 0, star: 1, dupProgress: 0,
+  ivBase: IV31, ivAlloc: ZERO, ivPoints: 0, learnedMoves: slugs.map(moveId), moves: slugs.map(moveId), heldItem: null,
+});
+const use = (slug: string): BattleAction => ({ kind: 'move', moveId: moveId(slug) });
+const start = (p: Card[], e: Card[], seed = 1, opts: BattleOptions = {}) => createBattle(p, e, dex, seed, opts);
+const me = (s: BattleState) => s.player.party[s.player.activeIdx];
+const foe = (s: BattleState) => s.enemy.party[s.enemy.activeIdx];
+
+/** 시드를 바꿔가며 조건을 만족하는 결과 찾기 (명중·확률 효과용) */
+function findTurn(make: () => BattleState, act: BattleAction, pred: (s: BattleState) => boolean) {
+  for (let seed = 1; seed < 500; seed++) {
+    const s = battle({ ...make(), seed }, act, dex);
+    if (pred(s)) return s;
+  }
+  throw new Error('조건을 만족하는 시드 없음');
+}
+
+describe('방어·버티기', () => {
+  it('방어: 그 턴 상대의 공격을 막는다', () => {
+    const s = battle(start([card('143', 50, ['protect'])], [card('445', 60, ['dragon-claw'])]), use('protect'), dex);
+    expect(me(s).currentHp).toBe(me(s).stats.hp);
+    expect(s.log.join('\n')).toContain('몸을 지켰다');
+  });
+
+  it('연달아 쓰면 실패할 수 있고, 실패하면 연속 횟수가 초기화된다', () => {
+    const make = () => {
+      const s = start([card('143', 50, ['protect'])], [card('1', 5, ['growl'])]);
+      s.player.party[0].vol.protectStreak = 3; // 성공 확률 1/27
+      return s;
+    };
+    const failed = findTurn(make, use('protect'), (s) => !s.player.party[0].vol.protected);
+    expect(failed.player.party[0].vol.protectStreak).toBe(0);
+    expect(failed.log.join('\n')).toContain('실패');
+  });
+
+  it('버티기: 기절할 공격을 HP 1로 버틴다', () => {
+    const s0 = start([card('143', 50, ['endure'])], [card('445', 100, ['dragon-claw'])]);
+    s0.player.party[0].currentHp = 5;
+    const s = battle(s0, use('endure'), dex);
+    expect(me(s).currentHp).toBe(1);
+  });
+});
+
+describe('리플렉터·빛의장막', () => {
+  it('리플렉터: 5턴 동안 우리 편이 받는 물리 데미지 절반 (급소 제외)', () => {
+    const hits = (screen: boolean) => {
+      const out: number[] = [];
+      for (let seed = 1; seed <= 20; seed++) {
+        const s0 = start([card('143', 50, ['growl'])], [card('68', 50, ['tackle'])], seed);
+        if (screen) s0.player.screens.reflect = 5;
+        const s = battle(s0, use('growl'), dex);
+        out.push(me(s).stats.hp - me(s).currentHp);
+      }
+      return out;
+    };
+    const plain = hits(false);
+    const halved = hits(true);
+    halved.forEach((d, i) => expect(d).toBeLessThanOrEqual(plain[i]));
+    expect(halved.reduce((a, b) => a + b)).toBeLessThan(plain.reduce((a, b) => a + b) * 0.7);
+  });
+
+  it('쓰면 5턴, 턴이 지나면 줄고 이미 있으면 실패', () => {
+    let s = battle(start([card('121', 50, ['light-screen'])], [card('1', 5, ['growl'])]), use('light-screen'), dex);
+    expect(s.player.screens.lightScreen).toBe(4); // 이번 턴 끝에 한 번 줄었다
+    s = battle(s, use('light-screen'), dex);
+    expect(s.log.join('\n')).toContain('실패');
+  });
+});
+
+describe('날씨', () => {
+  it('쾌청: 불꽃 기술 ×1.5', () => {
+    const dmg = (sun: boolean) => {
+      const s0 = start([card('6', 50, ['flamethrower'])], [card('143', 60, ['growl'])], 7);
+      if (sun) s0.weather = { kind: 'sun', turns: 5 };
+      const s = battle(s0, use('flamethrower'), dex);
+      return foe(s).stats.hp - foe(s).currentHp;
+    };
+    expect(dmg(true)).toBeGreaterThan(dmg(false) * 1.3);
+  });
+
+  it('모래바람: 바위·땅·강철이 아니면 턴 끝에 최대 HP 1/16', () => {
+    const s = battle(start([card('445', 50, ['sandstorm'])], [card('143', 50, ['growl'])]), use('sandstorm'), dex);
+    expect(s.weather).toEqual({ kind: 'sand', turns: 4 });
+    expect(me(s).currentHp).toBe(me(s).stats.hp); // 한카리아스(땅)는 멀쩡
+    expect(foe(s).currentHp).toBe(foe(s).stats.hp - Math.floor(foe(s).stats.hp / 16));
+  });
+});
+
+describe('씨뿌리기·저주·조이기', () => {
+  it('씨뿌리기: 턴 끝에 상대 HP 1/8을 빼앗는다', () => {
+    const make = () => {
+      const s = start([card('1', 50, ['leech-seed'])], [card('143', 50, ['growl'])]);
+      s.player.party[0].currentHp = 50;
+      return s;
+    };
+    const s = findTurn(make, use('leech-seed'), (x) => foe(x).vol.seeded);
+    const drain = Math.floor(foe(s).stats.hp / 8);
+    expect(foe(s).currentHp).toBe(foe(s).stats.hp - drain);
+    expect(me(s).currentHp).toBe(50 + drain);
+  });
+
+  it('씨뿌리기는 풀 타입에 효과 없음', () => {
+    const s = battle(start([card('1', 50, ['leech-seed'])], [card('1', 50, ['growl'])]), use('leech-seed'), dex);
+    expect(foe(s).vol.seeded).toBe(false);
+  });
+
+  it('저주(고스트 아님): 공격·방어 +1, 스피드 −1', () => {
+    const s = battle(start([card('143', 50, ['curse'])], [card('1', 5, ['harden'])]), use('curse'), dex);
+    expect(me(s).stages).toMatchObject({ atk: 1, def: 1, spd: -1 });
+  });
+
+  it('저주(고스트): 자기 HP 절반을 깎고, 상대는 턴마다 1/4', () => {
+    const s = battle(start([card('94', 50, ['curse'])], [card('143', 50, ['growl'])]), use('curse'), dex);
+    expect(me(s).currentHp).toBe(me(s).stats.hp - Math.floor(me(s).stats.hp / 2));
+    expect(foe(s).vol.cursed).toBe(true);
+    expect(foe(s).currentHp).toBe(foe(s).stats.hp - Math.floor(foe(s).stats.hp / 4));
+  });
+
+  it('김밥말이: 맞은 뒤 턴 끝마다 1/8', () => {
+    const s = findTurn(
+      () => start([card('23', 50, ['wrap'])], [card('143', 50, ['growl'])]),
+      use('wrap'),
+      (x) => foe(x).vol.trapTurns > 0,
+    );
+    const next = battle(s, use('wrap'), dex); // 다음 턴에도 조인다
+    expect(next.log.filter((l) => l.includes('조여서 데미지')).length).toBe(2);
+    expect(foe(next).currentHp).toBeLessThan(foe(s).currentHp);
+  });
+});
+
+describe('사슬묶기·헤롱헤롱·하품', () => {
+  it('사슬묶기: 상대가 마지막에 쓴 기술을 못 쓰게 한다', () => {
+    const s0 = start([card('143', 50, ['tackle'])], [card('143', 50, ['disable', 'harden'])], 1, { ai: 'random' });
+    s0.player.party[0].vol.lastMoveId = moveId('tackle');
+    // 상대(잠만보)가 사슬묶기를 쓰는 시드를 찾는다
+    const s = findTurn(() => structuredClone(s0), use('tackle'), (x) => me(x).vol.disabled !== null);
+    expect(me(s).vol.disabled?.moveId).toBe(moveId('tackle'));
+    expect(usableMoves(me(s), dex.moves)).not.toContain(moveId('tackle'));
+  });
+
+  it('헤롱헤롱: 걸리면 절반 확률로 움직이지 못한다', () => {
+    const s = findTurn(
+      () => start([card('39', 50, ['attract'])], [card('143', 50, ['growl'])]),
+      use('attract'),
+      (x) => foe(x).vol.infatuated,
+    );
+    let stuck = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const t = battle({ ...s, seed }, use('attract'), dex);
+      if (t.log.join('\n').includes('헤롱헤롱해서')) stuck++;
+    }
+    expect(stuck).toBeGreaterThan(8);
+    expect(stuck).toBeLessThan(32);
+  });
+
+  it('하품: 다음 턴 끝에 잠든다', () => {
+    const s1 = battle(start([card('143', 50, ['yawn'])], [card('1', 50, ['growl'])]), use('yawn'), dex);
+    expect(foe(s1).ailment).toBe('none');
+    const s2 = battle(s1, use('yawn'), dex);
+    expect(foe(s2).ailment).toBe('sleep');
+  });
+});
+
+describe('기충전·잠자기·대타출동·울부짖기', () => {
+  it('기충전: 두 번째는 실패', () => {
+    const s1 = battle(start([card('143', 50, ['focus-energy'])], [card('1', 5, ['growl'])]), use('focus-energy'), dex);
+    expect(me(s1).vol.focusEnergy).toBe(true);
+    expect(battle(s1, use('focus-energy'), dex).log.join('\n')).toContain('실패');
+  });
+
+  it('잠자기: HP를 모두 회복하고 2턴 잠든다, HP가 가득하면 실패', () => {
+    const s0 = start([card('143', 50, ['rest'])], [card('1', 5, ['growl'])]);
+    s0.player.party[0].currentHp = 10;
+    s0.player.party[0].ailment = 'poison';
+    const s = battle(s0, use('rest'), dex);
+    expect(me(s).currentHp).toBe(me(s).stats.hp);
+    expect(me(s).ailment).toBe('sleep');
+    expect(battle(start([card('143', 50, ['rest'])], [card('1', 5, ['growl'])]), use('rest'), dex).log.join('\n')).toContain('가득');
+  });
+
+  it('대타출동: HP 1/4로 대타를 만들고, 대타가 공격과 변화기를 대신 받는다', () => {
+    const s1 = battle(start([card('143', 50, ['substitute'])], [card('1', 5, ['tackle', 'growl'])], 1, { ai: 'random' }), use('substitute'), dex);
+    const cost = Math.floor(me(s1).stats.hp / 4);
+    // 첫 턴엔 상대가 먼저 움직일 수도 있으니 대타 이후 HP만 확인
+    expect(me(s1).vol.substitute).toBeGreaterThan(0);
+    expect(me(s1).currentHp).toBeLessThanOrEqual(me(s1).stats.hp - cost);
+    const hp = me(s1).currentHp;
+    for (let seed = 1; seed <= 10; seed++) {
+      const t = battle({ ...s1, seed }, use('substitute'), dex);
+      expect(me(t).currentHp).toBe(hp); // 몸통박치기는 대타가 받고, 울음소리는 막힌다
+      expect(me(t).stages.atk).toBe(0);
+    }
+  });
+
+  it('울부짖기: 트레이너전은 상대를 교체시키고, 야생전은 실패', () => {
+    const trainer = battle(start([card('143', 50, ['roar'])], [card('1', 20, ['growl']), card('4', 20, ['growl'])]), use('roar'), dex);
+    expect(trainer.enemy.activeIdx).toBe(1);
+    const wild = battle(start([card('143', 50, ['roar'])], [card('1', 20, ['growl'])], 1, { wild: true }), use('roar'), dex);
+    expect(wild.log.join('\n')).toContain('실패');
+  });
+});
