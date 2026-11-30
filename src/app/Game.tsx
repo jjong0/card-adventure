@@ -1,4 +1,5 @@
 // 게임 진행 흐름: 스타터 → 지도 ↔ (전투 → 정산 → 보상 팩) / 휴식 / 상점 / 보상 / 사건 / 보관함 → 관장 → 다음 챕터
+// 관장전·라이벌전 직전과 관장을 이긴 뒤에는 대화 화면을 거친다.
 // 진행 상태는 자동 저장되고(store/autosave), 불러오면 열지 않은 보상 팩·관장 클리어 화면부터 이어진다.
 import { useEffect, useState } from 'react';
 import { fixJosa } from '../core/battle';
@@ -9,6 +10,7 @@ import type { BattleState } from '../core/types';
 import { BagPanel } from '../features/bag/BagPanel';
 import { battleEnv } from '../features/battle/BattleBackdrop';
 import { BattleScreen } from '../features/battle/BattleScreen';
+import { DialogueScreen } from '../features/dialogue/DialogueScreen';
 import { trainerImages } from '../features/battle/trainerImages';
 import { BoxScreen } from '../features/box/BoxScreen';
 import { EventScreen } from '../features/event/EventScreen';
@@ -19,6 +21,7 @@ import { RestScreen } from '../features/rest/RestScreen';
 import { BattleResultScreen } from '../features/result/BattleResultScreen';
 import { ShopScreen } from '../features/shop/ShopScreen';
 import { TreasureScreen } from '../features/treasure/TreasureScreen';
+import { leaderLines, rivalLines } from '../content/dialogue';
 import { dex, trainers } from '../lib/dex';
 import { useBattleStore } from '../store/battleStore';
 import { saveNow } from '../store/autosave';
@@ -34,7 +37,16 @@ type Phase =
   | { name: 'shop' }
   | { name: 'treasure' }
   | { name: 'event'; node: MapNode }
-  | { name: 'box' };
+  | { name: 'box' }
+  | { name: 'talk'; talk: Talk; then: () => void };
+
+/** 대화 화면 하나 (말하는 사람, 그림 후보, 대사, 배경) */
+interface Talk {
+  speaker: string;
+  srcs: string[];
+  lines: string[];
+  env: string;
+}
 
 export function Game() {
   const game = useGameStore();
@@ -90,7 +102,21 @@ export function Game() {
     setPhase({ name: 'battle', opponent });
   };
 
+  /** 대사가 있으면 대화 화면을 거친 뒤 then, 없으면 바로 then */
+  const talkThen = (talk: Talk, then: () => void) => (talk.lines.length ? setPhase({ name: 'talk', talk, then }) : then());
+
   const enter = (node: MapNode, opponent: Opponent | null) => {
+    if (opponent?.kind === 'leader' || opponent?.rival) {
+      const ch = game.chapterData();
+      const leader = opponent.kind === 'leader';
+      const talk: Talk = {
+        speaker: opponent.name,
+        srcs: trainerImages(opponent, ch.leader.key),
+        lines: leader ? leaderLines(ch.leader.key, 'before') : rivalLines(ch.chapter),
+        env: battleEnv(game.chapter, leader),
+      };
+      return talkThen(talk, () => fightOpponent(opponent));
+    }
     if (opponent) return fightOpponent(opponent);
     if (node.kind === 'shop') setPhase({ name: 'shop' });
     else if (node.kind === 'treasure') setPhase({ name: 'treasure' });
@@ -131,7 +157,20 @@ export function Game() {
     toMap(fixJosa(`무사히 도망쳤다. 보상은 없다.${lostNotice()}`));
   };
 
+  /** 관장을 이긴 뒤: 관장의 승리 대사 → 챕터 클리어 화면 */
+  const afterLeader = () => {
+    const ch = game.chapterData();
+    const title = bossTitle(ch.chapter);
+    const op: Opponent = { kind: 'leader', name: ch.leader.name, ai: 'basic', cards: [] };
+    talkThen(
+      { speaker: title ? `${title} ${ch.leader.name}` : ch.leader.name, srcs: trainerImages(op, ch.leader.key), lines: leaderLines(ch.leader.key, 'after'), env: battleEnv(ch.chapter, true) },
+      () => setPhase({ name: 'clear' }),
+    );
+  };
+
   switch (phase.name) {
+    case 'talk':
+      return <DialogueScreen key={phase.talk.speaker + phase.talk.lines[0]} {...phase.talk} onDone={phase.then} />;
     case 'battle':
       return (
         <BattleScreen
@@ -159,7 +198,7 @@ export function Game() {
             minRarity: rewardMinRarity(phase.kind),
             onDone: () => {
               game.claimReward();
-              if (phase.kind === 'leader') setPhase({ name: 'clear' });
+              if (phase.kind === 'leader') afterLeader();
               else toMap();
             },
           }}
