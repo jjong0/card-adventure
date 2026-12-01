@@ -135,8 +135,36 @@ function specialValue(state: BattleState, me: BattleMon, foe: BattleMon, mv: Mov
     }
     case 'protect':
     case 'detect':
+    case 'kings-shield':
+    case 'spiky-shield':
+    case 'baneful-bunker':
+    case 'obstruct':
       // 상대가 턴 끝 데미지를 받고 있을 때만 시간을 번다
       return me.vol.protectStreak === 0 && (foe.vol.seeded || foe.vol.cursed || foe.ailment === 'toxic' || foe.vol.trapTurns > 0) ? hp * 0.08 : -1;
+    case 'taunt':
+      // 상대가 방금 변화기를 썼으면 막아 둔다
+      return foe.vol.taunt === 0 && safe && !!foe.vol.lastMoveId && dex.moves[foe.vol.lastMoveId]?.category === 'status' ? hp * 0.15 : -1;
+    case 'wish':
+      return !state.enemy.wish && mine < 0.6 && threat < 0.5 ? me.stats.hp * 0.4 : -1;
+    case 'heal-bell':
+    case 'aromatherapy':
+    case 'refresh':
+      return me.ailment !== 'none' && me.ailment !== 'sleep' ? hp * 0.2 : -1;
+    case 'jungle-healing':
+    case 'strength-sap':
+      return mine < 0.6 && threat < 0.6 ? me.stats.hp * 0.3 : -1;
+    case 'sticky-web':
+      return !foeSide.hazards.stickyWeb && foeBench > 0 && safe ? hp * 0.05 * Math.min(3, foeBench) : -1;
+    case 'aurora-veil':
+      return state.weather?.kind === 'hail' && state.enemy.auroraVeil === 0 && threat >= 0.2 ? hp * 0.2 : -1;
+    case 'electric-terrain':
+    case 'grassy-terrain':
+    case 'psychic-terrain': {
+      // 내 가장 센 기술 타입을 강하게 해 줄 때만
+      const type = { 'electric-terrain': 'electric', 'grassy-terrain': 'grass', 'psychic-terrain': 'psychic' }[mv.slug];
+      const bestType = best.moveId ? dex.moves[best.moveId].type : null;
+      return !state.terrain && bestType === type && safe ? best.damage * 0.5 : -1;
+    }
     case 'belly-drum':
       return mine >= 0.75 && threat < 0.25 && me.stages.atk < 2 ? best.damage * 2.5 : -1;
     case 'stockpile':
