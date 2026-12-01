@@ -46,11 +46,54 @@ body,
 #root {
   height: 100%;
 }
+/* 모바일 주소창이 나타났다 사라져도 화면 높이에 맞춘다 */
+@supports (height: 100dvh) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+}
 
 body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
+  /* 터치: 두 번 탭 확대·당겨서 새로고침·탭 하이라이트를 막는다 (게임 화면이라) */
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/*
+ * 작은 화면(폰 가로 등): Stage가 1280×720을 크게 줄이면 13px 글자가 7px 정도가 되어 읽기 어렵다.
+ * 줄어든 비율이 0.75보다 작으면 Stage가 .compact를 붙이고, 작은 글자만 키운다 (레이아웃은 그대로).
+ */
+.compact .text-\[10px\],
+.compact .text-\[11px\] {
+  font-size: 14px;
+}
+.compact .text-\[12px\] {
+  font-size: 15px;
+}
+.compact .text-\[13px\] {
+  font-size: 16px;
+}
+.compact .text-\[14px\] {
+  font-size: 17px;
+}
+
+/* 세로 화면 안내: 폰을 가로로 눕히는 동작 (Stage.tsx) */
+@keyframes rotate-hint {
+  0%,
+  25% {
+    transform: rotate(0deg);
+  }
+  55%,
+  100% {
+    transform: rotate(-90deg);
+  }
 }
 
 /* 기술 이펙트 스프라이트 시트: background-position 0% → 100% (SpriteFx.tsx) */
