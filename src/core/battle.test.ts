@@ -6,6 +6,7 @@ import typeChart from '../data/typeChart.json';
 import learnsets from '../data/learnsets.json';
 import { bagItemProblem, battle, calcDamage, calcStats, chooseEnemyAction, createBattle, fixJosa, typeEffectiveness } from './battle';
 import { createRng } from './gacha';
+import { usableMoves } from './heldItems';
 import { defaultEquip, learnableUpTo } from './card';
 import type { BattleState, Card, Dex, Learnsets, Move, Species, TypeChart } from './types';
 
@@ -225,7 +226,7 @@ describe('전투 흐름', () => {
           continue;
         }
         const me = s.player.party[s.player.activeIdx];
-        const usable = me.card.moves.filter((id) => me.pp[id] > 0);
+        const usable = usableMoves(me, dex.moves); // 앙코르·사슬묶기 등으로 막힌 기술은 고르지 않는다
         const mv = usable[Math.floor(rng() * usable.length)] ?? me.card.moves[0];
         s = battle(s, { kind: 'move', moveId: mv }, dex);
         for (const m of [...s.player.party, ...s.enemy.party]) {
@@ -285,7 +286,7 @@ describe('연출 이벤트', () => {
           s = battle(s, { kind: 'switch', toIdx: s.player.party.findIndex((m) => m.currentHp > 0) }, dex);
         } else {
           const me = s.player.party[s.player.activeIdx];
-          const usable = me.card.moves.filter((id) => me.pp[id] > 0);
+          const usable = usableMoves(me, dex.moves); // 앙코르·사슬묶기 등으로 막힌 기술은 고르지 않는다
           s = battle(s, { kind: 'move', moveId: usable[Math.floor(rng() * usable.length)] ?? me.card.moves[0] }, dex);
         }
         // 이전 상태에서 출발해 이벤트만으로 HP와 출전 포켓몬을 재구성
