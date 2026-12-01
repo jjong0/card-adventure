@@ -1,5 +1,6 @@
 // src/core/save.ts
 // 세이브 데이터 검사·마이그레이션·요약 (docs/spec.md §7). 저장소 접근은 store/saveRepository.ts.
+import { withoutUnusedMoves } from './card';
 import { DIFFICULTIES, DIFFICULTY } from './difficulty';
 import type { Card, SaveData } from './types';
 
@@ -88,7 +89,13 @@ export function parseSave(input: string | unknown): SaveData | LoadError {
   // 파티는 보관함에 있는 카드만
   const owned = new Set((s.collection as Card[]).map((c) => c.uid));
   if (!(s.party as string[]).every((u) => owned.has(u))) return 'broken';
-  return s as unknown as SaveData;
+  // 이 게임에서 뺀 기술(card.ts UNUSED_MOVES)은 이전 세이브의 카드에서도 지운다
+  const save = s as unknown as SaveData;
+  return {
+    ...save,
+    collection: save.collection.map(withoutUnusedMoves),
+    starterChoices: save.starterChoices?.map(withoutUnusedMoves) ?? null,
+  };
 }
 
 export const LOAD_ERROR_TEXT: Record<LoadError, string> = {

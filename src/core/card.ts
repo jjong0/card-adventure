@@ -47,9 +47,38 @@ export function allocateIv(card: Card, stat: StatKey, delta: 1 | -1): Card | All
   return { ...card, ivPoints: card.ivPoints - 1, ivAlloc: { ...card.ivAlloc, [stat]: card.ivAlloc[stat] + 1 } };
 }
 
-/** 원작 규칙: 해당 레벨까지 배우는 기술 전체 / 그중 최근 4개 */
+/**
+ * 이 게임에서 배울 수 없게 뺀 기술 (2026-12-01 사용자 결정). 싱글배틀만 있고 특성·다이맥스가 없어 효과가 없는 기술이다.
+ * 레벨업·진화·기술머신으로 배우지 않고, 이전 세이브의 카드에서도 지운다 (save.ts).
+ */
+export const UNUSED_MOVES: ReadonlySet<string> = new Set([
+  '266', // 날따름 (더블배틀 전용)
+  '476', // 분노가루 (더블배틀 전용)
+  '502', // 사이드체인지 (더블배틀 전용)
+  '607', // 손에손잡기 (더블배틀 전용)
+  '671', // 스포트라이트 (더블배틀 전용)
+  '495', // 당신먼저 (더블배틀 전용)
+  '511', // 순서미루기 (더블배틀 전용)
+  '689', // 지휘 (더블배틀 전용)
+  '388', // 고민씨 (특성)
+  '493', // 심플빔 (특성)
+  '494', // 동료만들기 (특성)
+  '606', // 축하 (전투 효과 없음)
+  '603', // 해피타임 (상금 2배, 전투 효과 없음)
+  '743', // 다이월 (다이맥스 전용)
+]);
+
+/** 원작 규칙: 해당 레벨까지 배우는 기술 전체 / 그중 최근 4개 (UNUSED_MOVES 제외) */
 export function learnableUpTo(learnset: Learnsets[string] = [], level: number): string[] {
-  return [...new Set(learnset.filter((x) => x.level <= level).map((x) => x.moveId))];
+  return [...new Set(learnset.filter((x) => x.level <= level && !UNUSED_MOVES.has(x.moveId)).map((x) => x.moveId))];
+}
+
+/** 카드에서 UNUSED_MOVES를 지운다. 장착 기술이 모두 빠지면 남은 배운 기술 중 최근 4개를 장착 */
+export function withoutUnusedMoves(card: Card): Card {
+  if (!card.learnedMoves.some((m) => UNUSED_MOVES.has(m)) && !card.moves.some((m) => UNUSED_MOVES.has(m))) return card;
+  const learnedMoves = card.learnedMoves.filter((m) => !UNUSED_MOVES.has(m));
+  const kept = card.moves.filter((m) => !UNUSED_MOVES.has(m));
+  return { ...card, learnedMoves, moves: kept.length ? kept : defaultEquip(learnedMoves) };
 }
 export function defaultEquip(learned: string[]): string[] {
   return learned.slice(-MAX_EQUIPPED_MOVES);

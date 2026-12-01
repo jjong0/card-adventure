@@ -36,6 +36,14 @@ describe('세이브 검사', () => {
     expect(parseSave({ ...save, party: ['ghost'] })).toBe('broken');
     expect(parseSave({ ...save, hp: { c1: 'full' } })).toBe('broken');
   });
+
+  it('이 게임에서 뺀 기술(날따름 266 등)은 불러올 때 카드에서 지운다', () => {
+    const old = { ...card, learnedMoves: ['10', '266'], moves: ['266'] };
+    const loaded = parseSave({ ...save, collection: [old] });
+    if (typeof loaded === 'string') throw new Error(loaded);
+    expect(loaded.collection[0].learnedMoves).toEqual(['10']);
+    expect(loaded.collection[0].moves).toEqual(['10']); // 장착 기술이 비면 남은 기술로
+  });
 });
 
 describe('슬롯 요약', () => {

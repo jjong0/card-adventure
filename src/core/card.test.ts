@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import speciesList from '../data/species.json';
 import learnsets from '../data/learnsets.json';
-import { allocateIv, dupNeeded, effectiveIvs, equipMoves, mergeDuplicate, MAXED_DUP_GOLD, STAR_POINTS } from './card';
+import { allocateIv, dupNeeded, effectiveIvs, equipMoves, learnableUpTo, mergeDuplicate, MAXED_DUP_GOLD, STAR_POINTS, UNUSED_MOVES } from './card';
 import { addToCollection, createCard, createRng, lineRootOf, openPack, STARTER_IDS, type GachaDex } from './gacha';
 import type { Card, Learnsets, Species } from './types';
 
@@ -137,5 +137,12 @@ describe('카드팩', () => {
     expect(count.R / 20000).toBeCloseTo(0.3, 1);
     expect(count.SR / 20000).toBeCloseTo(0.08, 1);
     expect(count.UR / 20000).toBeCloseTo(0.02, 1);
+  });
+});
+
+describe('이 게임에서 뺀 기술', () => {
+  it('어떤 포켓몬도 레벨업으로 배우지 않는다', () => {
+    const all = Object.values(learnsets as Learnsets).flatMap((ls) => learnableUpTo(ls, 100));
+    expect(all.some((m) => UNUSED_MOVES.has(m))).toBe(false);
   });
 });

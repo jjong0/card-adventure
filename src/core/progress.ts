@@ -1,7 +1,7 @@
 // src/core/progress.ts
 // 전투 후 성장: 경험치 분배, 레벨업, 기술 습득, 진화 (docs/spec.md §4.4~4.6)
 // 전투 엔진 밖에서 전투 종료 후에 처리한다. 모두 순수 함수.
-import { learnableUpTo, MAX_EQUIPPED_MOVES } from './card';
+import { learnableUpTo, MAX_EQUIPPED_MOVES, UNUSED_MOVES } from './card';
 import type { BattleState, Card, Evolution, Evolutions, Learnsets, Species } from './types';
 
 export const MAX_LEVEL = 100;
@@ -72,7 +72,7 @@ export function distributeExp(state: BattleState, trainer: boolean, species: Rec
 
 /** 배운 기술에 추가하고, 장착 칸이 비어 있으면 자동 장착 (spec §4.4) */
 export function learnMoves(card: Card, moveIds: string[]): { card: Card; learned: string[] } {
-  const learned = [...new Set(moveIds)].filter((id) => !card.learnedMoves.includes(id));
+  const learned = [...new Set(moveIds)].filter((id) => !card.learnedMoves.includes(id) && !UNUSED_MOVES.has(id));
   const moves = [...card.moves];
   for (const id of learned) if (moves.length < MAX_EQUIPPED_MOVES) moves.push(id);
   return { card: { ...card, learnedMoves: [...card.learnedMoves, ...learned], moves }, learned };
