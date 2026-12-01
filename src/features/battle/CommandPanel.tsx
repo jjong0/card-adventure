@@ -43,6 +43,13 @@ function moveDetail(moveId: string, state: BattleState, shown: Shown) {
   return `${head}${eff}\n${mv.description}`;
 }
 
+/** 기술 버튼 안의 짧은 상성 표시 (보통이면 없음) */
+function EffTag({ mult }: { mult: number }) {
+  if (mult === 1) return null;
+  const text = mult === 0 ? '효과 없음' : mult > 1 ? `굉장 ×${mult}` : `별로 ×${mult === 0.5 ? '½' : '¼'}`;
+  return <span className={`ml-1.5 rounded px-1 font-bold ${mult > 1 ? 'bg-black/30 text-[#FFE08A]' : 'bg-black/25 text-white/75'}`}>{text}</span>;
+}
+
 export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }: Props) {
   const [mode, setMode] = useState<'menu' | 'fight' | 'party' | 'baton' | 'bag' | 'bagTarget' | 'bagMove'>('menu');
   const [batonMove, setBatonMove] = useState<string | null>(null);
@@ -55,6 +62,7 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
   const forcedSwitch = state.pendingSwitch && !busy;
   const view = forcedSwitch ? 'party' : mode;
   const me = state.player.party[shown.player.activeIdx];
+  const foe = state.enemy.party[shown.enemy.activeIdx];
   // 고를 수 있는 기술: PP가 남았고 구애 고정·돌격조끼에 막히지 않은 것. 하나도 없으면 아무 버튼이나 발버둥
   const usable = usableMoves(me, dex.moves);
   const allOut = usable.length === 0;
@@ -100,6 +108,8 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
               <span className="font-pixel text-[20px] font-bold leading-tight">{mv?.name ?? id}</span>
               <span className="font-pixel text-[13px] opacity-90">
                 {mv ? TYPE_LABEL[mv.type] : ''} · PP {pp}/{mv?.pp ?? 0}
+                {/* 상대에 대한 상성: 터치 화면은 커서를 올릴 수 없어 버튼에 바로 보여준다 */}
+                {mv && mv.category !== 'status' && <EffTag mult={typeEffectiveness(mv.type, foe.types, dex)} />}
               </span>
             </button>
           );
