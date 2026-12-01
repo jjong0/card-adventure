@@ -407,3 +407,154 @@ describe('그 밖의 변화기', () => {
     expect(s.log.join('\n')).toContain('아무 일도 일어나지 않았다');
   });
 });
+
+describe('방어·가드 변형', () => {
+  it('킹실드: 공격을 막고 접촉한 상대 공격 −1, 변화기는 막지 않는다', () => {
+    const s = battle(start([card('681', 50, ['kings-shield'])], [card('143', 50, ['tackle'])]), use('kings-shield'), dex);
+    expect(me(s).currentHp).toBe(me(s).stats.hp);
+    expect(foe(s).stages.atk).toBe(-1);
+    const t = battle(start([card('681', 50, ['kings-shield'])], [card('143', 50, ['growl'])]), use('kings-shield'), dex);
+    expect(me(t).stages.atk).toBe(-1); // 울음소리는 통과
+  });
+
+  it('니들가드: 접촉한 상대가 최대 HP 1/8 데미지', () => {
+    const s = battle(start([card('652', 50, ['spiky-shield'])], [card('143', 50, ['tackle'])]), use('spiky-shield'), dex);
+    expect(foe(s).currentHp).toBe(foe(s).stats.hp - Math.floor(foe(s).stats.hp / 8));
+  });
+
+  it('패스트가드: 선공기를 막는다', () => {
+    const s = battle(start([card('143', 50, ['quick-guard'])], [card('25', 50, ['quick-attack'])]), use('quick-guard'), dex);
+    expect(me(s).currentHp).toBe(me(s).stats.hp);
+  });
+
+  it('마룻바닥세워막기: 나온 첫 턴에만', () => {
+    const s0 = start([card('143', 50, ['mat-block'])], [card('1', 5, ['harden'])]);
+    const s1 = battle(s0, use('mat-block'), dex);
+    expect(s1.log.join('\n')).not.toContain('실패');
+    expect(battle(s1, use('mat-block'), dex).log.join('\n')).toContain('실패');
+  });
+});
+
+describe('회복류', () => {
+  it('치료방울: 벤치까지 파티 전체 상태이상을 고치고, 벤치는 idx가 붙은 이벤트', () => {
+    const s0 = start([card('113', 50, ['heal-bell'], 'a'), card('1', 50, ['tackle'], 'b')], [card('1', 5, ['harden'])]);
+    s0.player.party[0].ailment = 'burn';
+    s0.player.party[1].ailment = 'paralysis';
+    const s = battle(s0, use('heal-bell'), dex);
+    expect(s.player.party.map((m) => m.ailment)).toEqual(['none', 'none']);
+    expect(s.events).toContainEqual({ type: 'status', side: 'player', ailment: 'none', idx: 1 });
+  });
+
+  it('희망사항: 다음 턴 끝에 최대 HP 1/2 회복', () => {
+    const s0 = start([card('143', 50, ['wish', 'harden'])], [card('1', 5, ['harden'])]);
+    s0.player.party[0].currentHp = 20;
+    const s1 = battle(s0, use('wish'), dex);
+    expect(me(s1).currentHp).toBe(20);
+    const s2 = battle(s1, use('harden'), dex);
+    expect(me(s2).currentHp).toBe(20 + Math.floor(me(s2).stats.hp / 2));
+  });
+
+  it('치유소원: 자신은 쓰러지고 다음 포켓몬이 모두 회복', () => {
+    const s0 = start([card('143', 50, ['healing-wish'], 'a'), card('1', 50, ['tackle'], 'b')], [card('1', 5, ['harden'])]);
+    s0.player.party[1].currentHp = 5;
+    s0.player.party[1].ailment = 'poison';
+    const s1 = battle(s0, use('healing-wish'), dex);
+    expect(s1.player.party[0].currentHp).toBe(0);
+    const s2 = battle(s1, { kind: 'switch', toIdx: 1 }, dex);
+    expect(me(s2).currentHp).toBe(me(s2).stats.hp);
+    expect(me(s2).ailment).toBe('none');
+  });
+
+  it('힘흡수: 상대 공격만큼 회복하고 공격 −1', () => {
+    const s0 = start([card('754', 50, ['strength-sap'])], [card('68', 50, ['harden'])]);
+    s0.player.party[0].currentHp = 10;
+    const atk = s0.enemy.party[0].stats.atk;
+    const s = battle(s0, use('strength-sap'), dex);
+    expect(me(s).currentHp).toBe(Math.min(me(s).stats.hp, 10 + atk));
+    expect(foe(s).stages.atk).toBe(-1);
+  });
+});
+
+describe('방해·전장', () => {
+  it('도발: 3턴 동안 변화기를 못 쓴다', () => {
+    const s0 = start([card('248', 60, ['taunt'])], [card('1', 30, ['harden', 'tackle'])]);
+    const s = battle(s0, use('taunt'), dex);
+    expect(foe(s).vol.taunt).toBe(2);
+    expect(usableMoves(foe(s), dex.moves)).toEqual([moveId('tackle')]);
+  });
+
+  it('흰안개: 상대가 거는 능력 하락을 막는다', () => {
+    const s0 = start([card('143', 50, ['harden'])], [card('1', 50, ['growl'])]);
+    s0.player.mist = 5;
+    expect(me(battle(s0, use('harden'), dex)).stages.atk).toBe(0);
+  });
+
+  it('일렉트릭필드: 땅에 닿은 포켓몬은 잠들지 않고, 전기 기술 ×1.3', () => {
+    const s0 = start([card('143', 50, ['harden'])], [card('1', 50, ['sleep-powder'])]);
+    s0.terrain = { kind: 'electric', turns: 5 };
+    const s = findTurn(() => structuredClone(s0), use('harden'), (x) => x.log.join('\n').includes('일렉트릭필드가'));
+    expect(me(s).ailment).toBe('none');
+  });
+
+  it('끈적끈적네트: 들어오는 포켓몬 스피드 −1', () => {
+    const s0 = start([card('143', 50, ['roar'])], [card('1', 50, ['harden']), card('4', 50, ['harden'])]);
+    s0.enemy.hazards.stickyWeb = true;
+    expect(foe(battle(s0, use('roar'), dex)).stages.spd).toBe(-1);
+  });
+
+  it('안개제거: 양쪽 설치기를 걷어낸다', () => {
+    const s0 = start([card('16', 50, ['defog'])], [card('1', 50, ['harden'])]);
+    s0.player.hazards.stealthRock = true;
+    s0.enemy.hazards.spikes = 2;
+    const s = battle(s0, use('defog'), dex);
+    expect(s.player.hazards.stealthRock).toBe(false);
+    expect(s.enemy.hazards.spikes).toBe(0);
+  });
+
+  it('매직코트: 상대의 변화기를 되받아친다', () => {
+    const s = battle(start([card('143', 50, ['magic-coat'])], [card('1', 50, ['growl'])]), use('magic-coat'), dex);
+    expect(me(s).stages.atk).toBe(0);
+    expect(foe(s).stages.atk).toBe(-1);
+  });
+
+  it('매직룸: 지닌 도구가 효과를 잃고, 전투가 끝나면 돌아온다', () => {
+    const lefties = { ...card('143', 50, ['magic-room', 'tackle']), heldItem: 'leftovers' };
+    const s0 = start([lefties], [card('1', 5, ['harden'])]);
+    s0.player.party[0].currentHp = 50;
+    const s = battle(s0, use('magic-room'), dex);
+    expect(me(s).item).toBe(null);
+    expect(me(s).currentHp).toBe(50); // 먹다남은음식이 회복하지 않는다
+    const won = battle(s, use('tackle'), dex);
+    expect(won.result).toBe('win');
+    expect(won.player.party[0].item).toBe('leftovers');
+  });
+});
+
+describe('능력·타입', () => {
+  it('껍질깨기: 공격·특수공격·스피드 +2, 방어·특수방어 −1', () => {
+    const s = battle(start([card('91', 50, ['shell-smash'])], [card('1', 5, ['harden'])]), use('shell-smash'), dex);
+    expect(me(s).stages).toMatchObject({ atk: 2, spAtk: 2, spd: 2, def: -1, spDef: -1 });
+  });
+
+  it('파워트릭: 공격과 방어를 바꾸고, 교체하면 돌아온다', () => {
+    const s0 = start([card('213', 50, ['power-trick']), card('1', 50, ['tackle'])], [card('1', 5, ['harden'])]);
+    const { atk, def } = s0.player.party[0].stats;
+    const s1 = battle(s0, use('power-trick'), dex);
+    expect(me(s1).stats).toMatchObject({ atk: def, def: atk });
+    const s2 = battle(s1, { kind: 'switch', toIdx: 1 }, dex);
+    expect(s2.player.party[0].stats).toMatchObject({ atk, def });
+  });
+
+  it('물붓기: 상대를 물 타입으로', () => {
+    const s = battle(start([card('143', 50, ['soak'])], [card('4', 50, ['harden'])]), use('soak'), dex);
+    expect(foe(s).types).toEqual(['water']);
+  });
+
+  it('하트스왑: 랭크 변화를 모두 맞바꾼다', () => {
+    const s0 = start([card('490', 50, ['heart-swap'])], [card('1', 5, ['harden'])]);
+    s0.enemy.party[0].stages.atk = 3;
+    const s = battle(s0, use('heart-swap'), dex);
+    expect(me(s).stages.atk).toBe(3);
+    expect(foe(s).stages.atk).toBe(0);
+  });
+});
