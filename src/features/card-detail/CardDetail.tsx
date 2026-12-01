@@ -183,9 +183,9 @@ export function CardDetail({ uid, onClose }: { uid: string; onClose: () => void 
               }
               return (
                 <div key={id} className={`relative rounded-lg ${slot === i ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''}`}>
-                  <button type="button" onClick={() => setSlot(slot === i ? null : i)} className="flex h-14 w-full flex-col justify-center rounded-lg px-3 text-left text-white focus-visible:outline-2 focus-visible:outline-accent" style={{ backgroundColor: TYPE_COLOR[mv.type] }}>
-                    <span className="text-[14px] font-bold leading-tight">{mv.name}</span>
-                    <span className="text-[11px] opacity-90">{TYPE_LABEL[mv.type]} · 위력 {mv.power ?? '—'} · PP {mv.pp}</span>
+                  <button type="button" onClick={() => setSlot(slot === i ? null : i)} className="flex h-14 w-full min-w-0 flex-col justify-center rounded-lg px-3 text-left text-white focus-visible:outline-2 focus-visible:outline-accent" style={{ backgroundColor: TYPE_COLOR[mv.type] }}>
+                    <span className="truncate text-[14px] font-bold leading-tight">{mv.name}</span>
+                    <span className="truncate text-[11px] opacity-90">{TYPE_LABEL[mv.type]} · {mv.power ?? '—'} · PP {mv.pp}</span>
                   </button>
                   <button type="button" onClick={() => unequip(i)} aria-label={`${mv.name} 빼기`} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-bg text-[11px] text-text-dim ring-1 ring-line hover:text-text">✕</button>
                 </div>
