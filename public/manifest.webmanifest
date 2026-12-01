@@ -1,0 +1,11 @@
+{
+  "name": "카드 어드벤처",
+  "short_name": "카드 어드벤처",
+  "description": "하트골드 스토리를 따라가는 카드 가챠 + 갈림길 지도 웹게임",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0f1724",
+  "theme_color": "#0f1724",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
