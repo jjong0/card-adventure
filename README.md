@@ -90,7 +90,7 @@ docs/          기획서(spec.md), 에셋 목록
 ```bash
 npm install
 npm run dev     # 개발 서버
-npm test        # 테스트 (258개)
+npm test        # 테스트 (279개)
 npm run sim     # 밸런스 측정 (난이도별 자동 플레이, SIM_DIFF=extreme처럼 골라 돌릴 수 있음)
 npm run build   # 타입 체크 + 빌드
 ```
