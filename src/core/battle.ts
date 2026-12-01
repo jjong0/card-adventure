@@ -12,7 +12,7 @@ import {
 } from './heldItems';
 import type {
   AiLevel, BattleAction, BattleEvent, BattleMon, BattleSide, BattleStat, BattleState, Card, Dex,
-  ElementType, Hazards, Move, MoveCategory, Side, Stats, Volatile, Weather,
+  ElementType, Hazards, Move, MoveCategory, Side, Stats, Terrain, Volatile, Weather,
 } from './types';
 
 type Rng = () => number;
@@ -42,6 +42,7 @@ export function fixJosa(text: string): string {
 }
 
 function finalize(state: BattleState): BattleState {
+  if (state.result !== 'ongoing') restoreItems(state, true); // 매직룸·부식가스로 맡아 둔 도구는 전투가 끝나면 돌려놓는다
   state.log = state.log.map(fixJosa);
   state.events = state.events.map((e) => (e.type === 'message' ? { ...e, text: fixJosa(e.text) } : e));
   return state;
@@ -141,17 +142,25 @@ export function freshVolatile(): Volatile {
     protected: false, protectStreak: 0, enduring: false, substitute: 0, seeded: false, cursed: false,
     infatuated: false, focusEnergy: false, disabled: null, lastMoveId: null, trapTurns: 0, yawnTurns: 0, cantEscape: false, encore: null,
     destinyBond: false, lockOn: false, aquaRing: false, magnetRise: 0, stockpile: 0, originalTypes: null,
+    shield: null, guard: null, taunt: 0, imprison: false, imprisoned: [], grudge: false, magicCoat: false, laserFocus: 0,
+    powdered: false, electrified: false, octolocked: false, fairyLocked: 0, statBackup: null, turnsOut: 0,
   };
 }
 
-export function noHazards(): Hazards {
-  return { stealthRock: false, spikes: 0, toxicSpikes: 0 };
+/** 땅에 닿아 있는지 (비행 타입·전자부유는 떠 있다. 중력이면 모두 땅에) */
+function grounded(mon: BattleMon, state: BattleState): boolean {
+  if (state.gravity > 0) return true;
+  return !mon.types.includes('flying') && mon.vol.magnetRise === 0;
 }
 
-/** 교체·도망할 수 있는지. 검은눈빛류와 조이기류는 막고, 고스트 타입은 빠져나간다 (6세대 이후) */
+export function noHazards(): Hazards {
+  return { stealthRock: false, spikes: 0, toxicSpikes: 0, stickyWeb: false };
+}
+
+/** 교체·도망할 수 있는지. 검은눈빛류·조이기류·문어굳히기·페어리록은 막고, 고스트 타입은 빠져나간다 (6세대 이후) */
 export function canEscape(mon: BattleMon): boolean {
   if (mon.types.includes('ghost')) return true;
-  return !mon.vol.cantEscape && mon.vol.trapTurns === 0;
+  return !mon.vol.cantEscape && mon.vol.trapTurns === 0 && !mon.vol.octolocked && mon.vol.fairyLocked === 0;
 }
 
 /** 지금 마주한 두 포켓몬을 서로의 facedBy에 기록 (경험치 분배용, 쓰러진 쪽은 제외) */
@@ -197,11 +206,17 @@ export function createBattle(playerCards: Card[], enemyCards: Card[], dex: Dex, 
     enemySwitchTurn: 0,
     itemsAllowed: opts.itemsAllowed ?? true,
     itemsUsed: [],
-    player: { party: player, activeIdx: lead, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards(), tailwind: 0, safeguard: 0 },
-    enemy: { party: enemy, activeIdx: 0, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards(), tailwind: 0, safeguard: 0 },
+    player: { party: player, activeIdx: lead, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards(), tailwind: 0, safeguard: 0, mist: 0, luckyChant: 0, auroraVeil: 0, wish: null, healingWish: null },
+    enemy: { party: enemy, activeIdx: 0, screens: { reflect: 0, lightScreen: 0 }, hazards: noHazards(), tailwind: 0, safeguard: 0, mist: 0, luckyChant: 0, auroraVeil: 0, wish: null, healingWish: null },
     weather: null,
     trickRoom: 0,
     gravity: 0,
+    terrain: null,
+    wonderRoom: 0,
+    magicRoom: 0,
+    mudSport: 0,
+    waterSport: 0,
+    ionDeluge: false,
     log: [],
     events: [],
     knockouts: [],
@@ -625,12 +640,33 @@ const WEATHER_START: Record<Weather, string> = {
 const WEATHER_END: Record<Weather, string> = {
   sun: '햇살이 원래대로 돌아왔다!', rain: '비가 그쳤다!', sand: '모래바람이 가라앉았다!', hail: '싸라기눈이 그쳤다!',
 };
+const TERRAIN_END: Record<Terrain, string> = {
+  electric: '발밑의 전기가 사라졌다!', grassy: '발밑의 풀이 사라졌다!',
+  misty: '발밑의 안개가 걷혔다!', psychic: '발밑의 이상한 느낌이 사라졌다!',
+};
 const WEATHER_MOVES: Record<string, Weather> = { 'sunny-day': 'sun', 'rain-dance': 'rain', sandstorm: 'sand', hail: 'hail' };
 const PROTECT_MOVES = new Set(['protect', 'detect', 'endure']);
 /** 진영·전장 전체에 거는 기술: 상대를 노리지 않으므로 방어·대타에 막히지 않는다 */
 const FIELD_TARGETS = new Set(['users-field', 'opponents-field', 'entire-field']);
 
 const sideLabel = (side: Side) => (side === 'player' ? '우리 편' : '상대 편');
+
+/**
+ * 필드·흙놀이·물놀이 배율 (8세대). 일렉트릭·그래스·사이코필드는 땅에 닿은 쪽이 쓰는 그 타입 기술 ×1.3,
+ * 미스트필드는 땅에 닿은 상대에게 드래곤 기술 ×0.5, 그래스필드는 땅에 닿은 상대에게 지진·땅고르기·매그니튜드 ×0.5.
+ * 흙놀이·물놀이는 전기·불꽃 기술 ×⅓ (6세대 이후)
+ */
+function fieldMultiplier(state: BattleState, move: Move, user: BattleMon, target: BattleMon): number {
+  let m = 1;
+  const t = state.terrain?.kind;
+  const boost = { electric: 'electric', grassy: 'grass', psychic: 'psychic' } as const;
+  if (t && t !== 'misty' && move.type === boost[t] && grounded(user, state)) m *= 1.3;
+  if (t === 'misty' && move.type === 'dragon' && grounded(target, state)) m *= 0.5;
+  if (t === 'grassy' && ['earthquake', 'bulldoze', 'magnitude'].includes(move.slug) && grounded(target, state)) m *= 0.5;
+  if (state.mudSport > 0 && move.type === 'electric') m /= 3;
+  if (state.waterSport > 0 && move.type === 'fire') m /= 3;
+  return m;
+}
 
 /** 날씨에 따른 데미지 배율 (쾌청: 불꽃 1.5·물 0.5, 비바라기: 물 1.5·불꽃 0.5) */
 function weatherMultiplier(state: BattleState, type: ElementType): number {
@@ -1015,7 +1051,7 @@ function endOfTurnField(state: BattleState, rng: Rng, rec: Recorder) {
     }
     if (mon.vol.yawnTurns > 0 && mon.currentHp > 0) {
       mon.vol.yawnTurns--;
-      if (mon.vol.yawnTurns === 0 && mon.ailment === 'none') {
+      if (mon.vol.yawnTurns === 0 && mon.ailment === 'none' && !statusGuard(state, state[me], mon, 'sleep')) {
         mon.ailment = 'sleep';
         mon.sleepTurns = 1 + Math.floor(rng() * 3); // 1~3턴
         rec.emit({ type: 'status', side: me, ailment: 'sleep' });
@@ -1029,6 +1065,19 @@ function endOfTurnField(state: BattleState, rng: Rng, rec: Recorder) {
         rec.say(`${mon.name}의 앙코르 상태가 풀렸다!`);
       }
     }
+    if (state.terrain?.kind === 'grassy' && grounded(mon, state) && mon.currentHp > 0 && mon.currentHp < max) {
+      heal(rec, mon, Math.max(1, Math.floor(max / 16)));
+      rec.say(`${mon.name}은(는) 그래스필드로 체력을 회복했다!`);
+    }
+    if (mon.vol.octolocked && mon.currentHp > 0) {
+      rec.say(`${mon.name}은(는) 문어굳히기에 조여지고 있다!`);
+      changeStage(mon, 'def', -1, rec);
+      changeStage(mon, 'spDef', -1, rec);
+    }
+    if (mon.vol.taunt > 0 && --mon.vol.taunt === 0) rec.say(`${mon.name}의 도발이 풀렸다!`);
+    if (mon.vol.laserFocus > 0) mon.vol.laserFocus--;
+    if (mon.vol.fairyLocked > 0) mon.vol.fairyLocked--;
+    mon.vol.turnsOut++;
     if (mon.vol.aquaRing && mon.currentHp > 0 && mon.currentHp < max) {
       heal(rec, mon, Math.max(1, Math.floor(max / 16)));
       rec.say(`${mon.name}은(는) 아쿠아링으로 체력을 회복했다!`);
@@ -1050,7 +1099,30 @@ function endOfTurnField(state: BattleState, rng: Rng, rec: Recorder) {
     const sd = state[side];
     if (sd.tailwind > 0 && --sd.tailwind === 0) rec.say(`${sideLabel(side)}의 순풍이 멈췄다!`);
     if (sd.safeguard > 0 && --sd.safeguard === 0) rec.say(`${sideLabel(side)}의 신비의 베일이 사라졌다!`);
+    if (sd.mist > 0 && --sd.mist === 0) rec.say(`${sideLabel(side)}의 흰안개가 사라졌다!`);
+    if (sd.luckyChant > 0 && --sd.luckyChant === 0) rec.say(`${sideLabel(side)}의 주술 효과가 사라졌다!`);
+    if (sd.auroraVeil > 0 && --sd.auroraVeil === 0) rec.say(`${sideLabel(side)}의 오로라베일이 사라졌다!`);
+    // 희망사항: 쓴 다음 턴 끝에 그때 나와 있는 포켓몬이 회복
+    if (sd.wish && --sd.wish.turns === 0) {
+      const mon = active(sd);
+      if (mon.currentHp > 0 && mon.currentHp < mon.stats.hp) {
+        heal(rec, mon, sd.wish.amount);
+        rec.say(`${mon.name}의 희망사항이 이루어졌다!`);
+      }
+      sd.wish = null;
+    }
   }
+  if (state.terrain && --state.terrain.turns === 0) {
+    rec.say(TERRAIN_END[state.terrain.kind]);
+    state.terrain = null;
+  }
+  if (state.wonderRoom > 0 && --state.wonderRoom === 0) rec.say('원더룸이 풀려 방어와 특수방어가 원래대로 돌아왔다!');
+  if (state.magicRoom > 0 && --state.magicRoom === 0) {
+    restoreItems(state, false);
+    rec.say('매직룸이 풀려 도구의 효과가 돌아왔다!');
+  }
+  if (state.mudSport > 0 && --state.mudSport === 0) rec.say('흙놀이의 효과가 사라졌다!');
+  if (state.waterSport > 0 && --state.waterSport === 0) rec.say('물놀이의 효과가 사라졌다!');
   if (state.trickRoom > 0 && --state.trickRoom === 0) rec.say('뒤틀린 시공이 원래대로 돌아왔다!');
   if (state.gravity > 0 && --state.gravity === 0) rec.say('중력이 원래대로 돌아왔다!');
   if (state.weather && --state.weather.turns <= 0) {
@@ -1078,6 +1150,60 @@ export function isSelfTarget(move: Move) {
 }
 /** 신비의부적이 막는 상태 */
 const SAFEGUARDED = new Set(['paralysis', 'sleep', 'freeze', 'burn', 'poison', 'confusion', 'yawn']);
+/** 매직코트로 되받아치지 못하는 기술 (상대에게 거는 효과가 아니거나 따라 하는 기술) */
+const NOT_REFLECTED = new Set(['transform', 'pain-split', 'psych-up', 'spite', 'mimic', 'curse', 'conversion-2', 'imprison', 'sketch']);
+/** 와이드가드가 막는 범위 기술 */
+const SPREAD_TARGETS = new Set(['all-opponents', 'all-other-pokemon']);
+const GUARD_NAME = { wide: '와이드가드', quick: '패스트가드', crafty: '트릭가드', mat: '마룻바닥세워막기' } as const;
+
+/**
+ * 상태이상을 막는 것: 신비의부적, 미스트필드(땅에 닿은 포켓몬의 상태이상·혼란), 일렉트릭필드(땅에 닿은 포켓몬의 잠듦).
+ * 막으면 메시지, 아니면 null
+ */
+function statusGuard(state: BattleState, side: BattleSide, target: BattleMon, ailment: string): string | null {
+  if (!SAFEGUARDED.has(ailment)) return null;
+  if (side.safeguard > 0) return `${target.name}은(는) 신비의 베일에 보호받고 있다!`;
+  const t = state.terrain?.kind;
+  if (t === 'misty' && grounded(target, state)) return `미스트필드가 ${target.name}을(를) 지켰다!`;
+  if (t === 'electric' && grounded(target, state) && (ailment === 'sleep' || ailment === 'yawn')) return `일렉트릭필드가 ${target.name}을(를) 지켰다!`;
+  return null;
+}
+
+/**
+ * 방어류·가드류·사이코필드에 막히는지. 막히면 메시지와 반격(킹실드 공격 −1, 니들가드 1/8, 토치카 독, 블로킹 방어 −2. 접촉 기술만)을 처리하고 true.
+ * 킹실드·블로킹은 변화기를 막지 않는다 (8세대 기준).
+ */
+function blockedByProtection(state: BattleState, move: Move, user: BattleMon, target: BattleMon, rng: Rng, rec: Recorder): boolean {
+  const v = target.vol;
+  if (v.protected && !((v.shield === 'king' || v.shield === 'obstruct') && move.category === 'status')) {
+    rec.say(`${target.name}은(는) 몸을 지켰다!`);
+    if (move.contact && user.currentHp > 0) {
+      if (v.shield === 'king') changeStage(user, 'atk', -1, rec);
+      else if (v.shield === 'obstruct') changeStage(user, 'def', -2, rec);
+      else if (v.shield === 'spiky') {
+        hurt(rec, user, Math.max(1, Math.floor(user.stats.hp / 8)));
+        rec.say(`${user.name}은(는) 가시에 찔렸다!`);
+      } else if (v.shield === 'bunker') inflictAilment(user, 'poison', rng, rec, true);
+    }
+    return true;
+  }
+  const g = v.guard;
+  const guarded =
+    (g === 'wide' && SPREAD_TARGETS.has(move.target)) ||
+    (g === 'quick' && move.priority > 0) ||
+    (g === 'crafty' && move.category === 'status') ||
+    (g === 'mat' && move.category !== 'status');
+  if (g && guarded) {
+    rec.say(`${target.name}은(는) ${GUARD_NAME[g]}(으)로 몸을 지켰다!`);
+    return true;
+  }
+  if (state.terrain?.kind === 'psychic' && move.priority > 0 && grounded(target, state)) {
+    rec.say(`사이코필드가 ${target.name}을(를) 지켰다!`);
+    return true;
+  }
+  return false;
+}
+
 const UNSUPPORTED_STATUS = new Set(['unique', 'field-effect', 'whole-field-effect', 'force-switch']);
 
 function accuracyCheck(move: Move, user: BattleMon, target: BattleMon, rng: Rng, gravity = false): boolean {
@@ -1155,7 +1281,8 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
     return;
   }
   if (hasPp && !usable.includes(moveId)) {
-    rec.say(user.vol.disabled?.moveId === moveId ? `${move.name}은(는) 사슬묶기로 쓸 수 없다!` : `${itemName(dex, user.item ?? '')} 때문에 ${move.name}을(를) 쓸 수 없다!`);
+    const why = user.vol.disabled?.moveId === moveId ? '사슬묶기로' : user.vol.taunt > 0 && move.category === 'status' ? '도발당해서' : user.vol.imprisoned.includes(moveId) ? '봉인당해서' : `${itemName(dex, user.item ?? '')} 때문에`;
+    rec.say(`${user.name}은(는) ${why} ${move.name}을(를) 쓸 수 없다!`);
     return;
   }
 
@@ -1168,7 +1295,14 @@ function useMove(state: BattleState, side: Side, moveId: string, dex: Dex, rng: 
   rec.emit({ type: 'move', side, moveId: move.id });
   if (hasPp) user.vol.lastMoveId = move.id;
   if (!PROTECT_MOVES.has(move.slug)) user.vol.protectStreak = 0;
-  user.vol.destinyBond = false; // 길동무는 다음 행동까지만
+  user.vol.destinyBond = false; // 길동무·원념은 다음 행동까지만
+  user.vol.grudge = false;
+  // 분진: 불꽃 기술을 쓰려 하면 폭발해 최대 HP 1/4 데미지, 기술은 나가지 않는다
+  if (user.vol.powdered && (user.vol.electrified ? 'electric' : move.type) === 'fire') {
+    rec.say('분진에 불이 붙어 폭발했다!');
+    hurt(rec, user, Math.max(1, Math.floor(user.stats.hp / 4)));
+    return;
+  }
   performMove(state, side, move, dex, rng, rec, batonTo);
 }
 
@@ -1180,16 +1314,27 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
   const targetSide = state[side === 'player' ? 'enemy' : 'player'];
   const user = userSide.party[userSide.activeIdx];
   const target = targetSide.party[targetSide.activeIdx];
+  // 송전: 이번 턴 기술이 전기 타입 / 플라스마샤워: 노말 기술이 전기 타입
+  if (move !== STRUGGLE && (user.vol.electrified || (state.ionDeluge && move.type === 'normal'))) move = { ...move, type: 'electric' };
   const selfTarget = SELF_TARGETS.has(move.target);
   const targetsFoe = !selfTarget && !FIELD_TARGETS.has(move.target);
   // 방어·판별: 상대를 노리는 기술은 막힌다
-  if (targetsFoe && target.currentHp > 0 && target.vol.protected) return void rec.say(`${target.name}은(는) 몸을 지켰다!`);
+  if (targetsFoe && target.currentHp > 0 && blockedByProtection(state, move, user, target, rng, rec)) return;
 
   // ── 변화기 ──
   if (move.category === 'status') {
     const meta = move.meta;
     // 대타: 상대를 노리는 변화기는 대타에 막힌다 (울부짖기·날려버리기는 대타를 무시)
     if (targetsFoe && target.vol.substitute > 0 && move.slug !== 'roar' && move.slug !== 'whirlwind') return void rec.say('하지만 실패했다!');
+    // 매직코트: 상대를 노린 변화기를 되받아친다 (되받아친 기술은 다시 되받아치지 않는다)
+    if (targetsFoe && target.vol.magicCoat && target.currentHp > 0 && !NOT_REFLECTED.has(move.slug)) {
+      rec.say(`${target.name}은(는) ${move.name}을(를) 되받아쳤다!`);
+      const saved = user.vol.magicCoat;
+      user.vol.magicCoat = false;
+      performMove(state, side === 'player' ? 'enemy' : 'player', move, dex, rng, rec);
+      user.vol.magicCoat = saved;
+      return;
+    }
     if (specialStatus(state, side, move, dex, rng, rec, batonTo)) return;
     if (!meta || UNSUPPORTED_STATUS.has(meta.category)) {
       rec.say('(아직 구현되지 않은 효과다)');
@@ -1209,15 +1354,18 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
       return;
     }
     // 신비의부적: 상대가 거는 상태이상·혼란·하품을 막는다
-    const guarded = !selfTarget && targetSide.safeguard > 0 && SAFEGUARDED.has(meta.ailment);
+    const guard = !selfTarget ? statusGuard(state, targetSide, target, meta.ailment) : null;
+    // 흰안개: 상대가 거는 능력 하락을 막는다
+    const misted = !selfTarget && targetSide.mist > 0 && meta.statChanges.some((c) => c.change < 0);
+    if (misted) rec.say(`${target.name}은(는) 흰안개에 둘러싸여 있다!`);
     if (meta.category === 'swagger') {
-      applyStatChanges(move, user, target, rng, rec, false);
-      if (guarded) rec.say(`${target.name}은(는) 신비의 베일에 보호받고 있다!`);
+      if (!misted) applyStatChanges(move, user, target, rng, rec, false);
+      if (guard) rec.say(guard);
       else inflictConfusion(target, rng, rec, false);
       return;
     }
-    applyStatChanges(move, user, target, rng, rec, false);
-    if (guarded) return void rec.say(`${target.name}은(는) 신비의 베일에 보호받고 있다!`);
+    if (!misted) applyStatChanges(move, user, target, rng, rec, false);
+    if (guard) return void rec.say(guard);
     applyMoveAilment(move, target, rng, rec, false);
     return;
   }
@@ -1279,6 +1427,10 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
   const physical = move.category === 'physical';
   const atkKey = physical ? 'atk' : 'spAtk';
   const defKey = physical ? 'def' : 'spDef';
+  // 원더룸: 방어·특수방어 실능력치를 바꿔 계산 (랭크는 그대로)
+  const rawDefKey = state.wonderRoom > 0 ? (physical ? 'spDef' : 'def') : defKey;
+  const fieldMod = fieldMultiplier(state, move, user, target);
+  const laser = user.vol.laserFocus > 0;
   const critStage = Math.min(3, (meta?.critRate ?? 0) + critBonus(user.item) + (user.vol.focusEnergy ? 2 : 0));
   const atkMult = attackMultiplier(user.item, move.category);
   const defMult = defenseMultiplier(target.item, move.category, canEvolve(target, dex));
@@ -1287,10 +1439,11 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
   let landed = 0;
   let hitSubstitute = false;
   for (let h = 0; h < hits && target.currentHp > 0 && user.currentHp > 0; h++) {
-    const crit = rng() < CRIT_CHANCE[critStage];
-    let modifier = isStruggle ? 1 : finalMultiplier(user.item, effectiveness) * weatherMultiplier(state, move.type);
-    // 리플렉터·빛의장막: 급소가 아니면 데미지 1/2
-    if (!crit && (physical ? targetSide.screens.reflect : targetSide.screens.lightScreen) > 0) modifier *= 0.5;
+    // 예민해지기는 반드시 급소, 주술이면 급소에 맞지 않는다 (난수는 늘 같은 횟수로 쓴다)
+    const crit = (rng() < CRIT_CHANCE[critStage] || laser) && targetSide.luckyChant === 0;
+    let modifier = isStruggle ? 1 : finalMultiplier(user.item, effectiveness) * weatherMultiplier(state, move.type) * fieldMod;
+    // 리플렉터·빛의장막·오로라베일: 급소가 아니면 데미지 1/2 (겹쳐도 1/2)
+    if (!crit && ((physical ? targetSide.screens.reflect : targetSide.screens.lightScreen) > 0 || targetSide.auroraVeil > 0)) modifier *= 0.5;
     const berry = !isStruggle && resistBerryTriggers(target.item, move.type, effectiveness) ? target.item : null;
     if (berry) {
       modifier *= 0.5;
@@ -1303,7 +1456,7 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
       level: user.card.level,
       power,
       attack: Math.floor(user.stats[atkKey] * stageMult(aStage) * atkMult),
-      defense: Math.floor(target.stats[defKey] * stageMult(dStage) * defMult),
+      defense: Math.floor(target.stats[rawDefKey] * stageMult(dStage) * defMult),
       stab: !isStruggle && user.types.includes(move.type),
       effectiveness: isStruggle ? 1 : effectiveness,
       crit,
@@ -1331,6 +1484,7 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
     }
   }
   target.lastHit = { damage: total, category: move.category };
+  if (laser && landed > 0) user.vol.laserFocus = 0;
   // 파괴광선류: 맞혔으면 다음 턴 반동 (빗나가거나 무효면 반동 없음, 4세대 이후)
   if (move.effectId === EFFECT.RECHARGE && landed > 0) user.mustRecharge = true;
 
@@ -1358,8 +1512,9 @@ function performMove(state: BattleState, side: Side, move: Move, dex: Dex, rng: 
 
   // 추가 효과 (상대가 쓰러졌으면 상대 대상 효과는 무시됨, 대타에 맞았으면 상대에게 가는 효과 없음)
   if (meta) {
-    if (!hitSubstitute && !(targetSide.safeguard > 0 && SAFEGUARDED.has(meta.ailment))) applyMoveAilment(move, target, rng, rec, true);
-    if (!hitSubstitute || meta.category === 'damage-raise') applyStatChanges(move, user, target, rng, rec, true);
+    if (!hitSubstitute && !statusGuard(state, targetSide, target, meta.ailment)) applyMoveAilment(move, target, rng, rec, true);
+    const selfStat = meta.category === 'damage-raise';
+    if (selfStat || (!hitSubstitute && targetSide.mist === 0)) applyStatChanges(move, user, target, rng, rec, true);
     if (!hitSubstitute && meta.flinchChance && target.currentHp > 0 && rng() * 100 < meta.flinchChance) target.flinched = true;
     if (meta.category === 'damage-heal' && meta.healing) {
       heal(rec, user, Math.floor((user.stats.hp * meta.healing) / 100));
@@ -1454,12 +1609,53 @@ function switchIn(state: BattleState, who: Side, idx: number, dex: Dex, rec: Rec
   out.choiceLock = null;
   out.mustRecharge = false;
   if (out.vol.originalTypes) out.types = out.vol.originalTypes; // 텍스처로 바뀐 타입 되돌리기
+  if (out.vol.statBackup) out.stats = out.vol.statBackup; // 파워트릭·셰어로 바뀐 실능력치 되돌리기
+  if (out.vol.imprison) active(state[who === 'player' ? 'enemy' : 'player']).vol.imprisoned = []; // 봉인한 쪽이 물러나면 풀린다
   out.vol = freshVolatile();
   side.activeIdx = idx;
   rec.emit({ type: 'switchIn', side: who, idx });
   const name = side.party[idx].name;
   rec.say(who === 'player' ? `가랏! ${name}!` : `상대는 ${name}을(를) 내보냈다!`);
+  const mon = active(side);
+  // 치유소원·초승달춤: 들어온 포켓몬의 HP·상태이상(초승달춤은 PP도)을 모두 회복
+  if (side.healingWish && mon.currentHp > 0) {
+    const lunar = side.healingWish === 'lunar';
+    side.healingWish = null;
+    if (mon.currentHp < mon.stats.hp) heal(rec, mon, mon.stats.hp);
+    if (mon.ailment !== 'none') {
+      mon.ailment = 'none';
+      mon.sleepTurns = 0;
+      mon.toxicCounter = 0;
+      rec.emit({ type: 'status', side: who, ailment: 'none' });
+    }
+    if (lunar) for (const id of mon.card.moves) if (dex.moves[id]) mon.pp[id] = dex.moves[id].pp;
+    rec.say(`${name}은(는) ${lunar ? '신비로운 달빛' : '치유의 소원'}을 받아 회복했다!`);
+  }
+  suppressItem(state, mon);
   entryHazards(side, dex, rec, state.gravity > 0);
+}
+
+/** 매직룸 동안은 지닌 도구를 잠시 맡아 둔다 (전투가 끝나거나 매직룸이 풀리면 돌려놓는다) */
+function suppressItem(state: BattleState, mon: BattleMon) {
+  if (state.magicRoom > 0 && mon.item) {
+    mon.suppressedItem = mon.item;
+    mon.item = null;
+  }
+}
+
+/** 부식가스로 막힌 도구 표시 (매직룸이 풀려도 돌아오지 않고 전투가 끝나야 돌아온다) */
+const CORRODED = 'corroded:';
+
+/** 맡아 둔 도구를 돌려놓는다. all이 아니면(매직룸이 풀릴 때) 부식가스로 막힌 도구는 그대로 둔다 */
+function restoreItems(state: BattleState, all: boolean) {
+  for (const mon of [...state.player.party, ...state.enemy.party]) {
+    const held = mon.suppressedItem;
+    if (!held) continue;
+    const corroded = held.startsWith(CORRODED);
+    if (corroded && !all) continue;
+    mon.item = corroded ? held.slice(CORRODED.length) : held;
+    mon.suppressedItem = null;
+  }
 }
 
 /**
@@ -1480,6 +1676,10 @@ function entryHazards(side: BattleSide, dex: Dex, rec: Recorder, gravity: boolea
     const div = [0, 8, 6, 4][h.spikes];
     rec.say(`${mon.name}은(는) 압정뿌리기의 데미지를 입었다!`);
     hurt(rec, mon, Math.max(1, Math.floor(mon.stats.hp / div)));
+  }
+  if (h.stickyWeb && grounded && mon.currentHp > 0) {
+    rec.say(`${mon.name}은(는) 끈적끈적네트에 걸렸다!`);
+    changeStage(mon, 'spd', -1, rec);
   }
   if (h.toxicSpikes > 0 && grounded && mon.currentHp > 0) {
     if (mon.types.includes('poison')) {
@@ -1591,7 +1791,14 @@ export function battle(prev: BattleState, action: BattleAction, dex: Dex): Battl
     m.lastHit = null;
     m.vol.protected = false;
     m.vol.enduring = false;
+    m.vol.shield = null;
+    m.vol.guard = null;
+    m.vol.magicCoat = false;
+    m.vol.powdered = false;
+    m.vol.electrified = false;
+    suppressItem(state, m);
   }
+  state.ionDeluge = false;
 
   const order: Resolved[] = [
     { side: 'player', action },
@@ -1636,6 +1843,12 @@ export function battle(prev: BattleState, action: BattleAction, dex: Dex): Battl
       if (foeMon.currentHp <= 0 && foeMon.vol.destinyBond && me.currentHp > 0) {
         rec.say(`${foeMon.name}은(는) ${me.name}을(를) 길동무로 삼았다!`);
         hurt(rec, me, me.currentHp);
+      }
+      // 원념: 쓰러뜨린 기술의 PP가 0이 된다
+      const used = me.vol.lastMoveId;
+      if (foeMon.currentHp <= 0 && foeMon.vol.grudge && used && (me.pp[used] ?? 0) > 0) {
+        me.pp[used] = 0;
+        rec.say(`${me.name}의 ${dex.moves[used]?.name ?? used}은(는) 원념으로 PP가 0이 되었다!`);
       }
     }
     checkBerries(active(state.player), dex, rec);

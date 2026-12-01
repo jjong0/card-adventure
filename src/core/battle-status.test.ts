@@ -261,9 +261,9 @@ describe('설치기', () => {
 
   it('고속스핀: 우리 편 설치기를 걷어낸다', () => {
     const s0 = start([card('91', 50, ['rapid-spin'])], [card('143', 50, ['growl'])]);
-    s0.player.hazards = { stealthRock: true, spikes: 2, toxicSpikes: 1 };
+    s0.player.hazards = { stealthRock: true, spikes: 2, toxicSpikes: 1, stickyWeb: false };
     const s = findTurn(() => structuredClone(s0), use('rapid-spin'), (x) => foe(x).currentHp < foe(x).stats.hp);
-    expect(s.player.hazards).toEqual({ stealthRock: false, spikes: 0, toxicSpikes: 0 });
+    expect(s.player.hazards).toEqual({ stealthRock: false, spikes: 0, toxicSpikes: 0, stickyWeb: false });
   });
 });
 

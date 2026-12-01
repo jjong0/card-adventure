@@ -148,7 +148,9 @@ export interface BattleMon {
   stages: Record<BattleStat, number>;         // 랭크 -6~+6
   lastHit: { damage: number; category: MoveCategory } | null; // 이번 턴 받은 공격 (카운터류)
   facedBy: number[];                          // 이 포켓몬과 마주한 상대 파티 idx (경험치 분배용)
-  item: string | null;                        // 지금 지닌 도구 (열매·기합의띠는 쓰면 null)
+  item: string | null;
+  /** 매직룸·부식가스로 효과가 막힌 도구 (전투가 끝나면 item으로 돌려놓는다) */
+  suppressedItem?: string | null;                        // 지금 지닌 도구 (열매·기합의띠는 쓰면 null)
   choiceLock: string | null;                  // 구애 도구로 고정된 기술 (교체하면 풀림)
   /** 파괴광선류를 맞힌 다음 턴: 반동으로 움직일 수 없다 */
   mustRecharge: boolean;
@@ -193,6 +195,34 @@ export interface Volatile {
   stockpile: number;
   /** 텍스처로 타입이 바뀌기 전 타입 (교체하면 되돌린다) */
   originalTypes: ElementType[] | null;
+  /** 킹실드·니들가드·토치카·블로킹: 방어 성공 시 접촉한 상대에게 주는 반격 종류 */
+  shield: 'king' | 'spiky' | 'bunker' | 'obstruct' | null;
+  /** 와이드가드·패스트가드·트릭가드·마룻바닥세워막기 (이번 턴) */
+  guard: 'wide' | 'quick' | 'crafty' | 'mat' | null;
+  /** 도발: 남은 턴 (변화기 금지) */
+  taunt: number;
+  /** 봉인을 쓴 쪽 */
+  imprison: boolean;
+  /** 봉인당해 쓸 수 없는 기술 */
+  imprisoned: string[];
+  /** 원념: 다음 행동 전까지, 상대 기술로 쓰러지면 그 기술 PP를 0으로 */
+  grudge: boolean;
+  /** 매직코트 (이번 턴) */
+  magicCoat: boolean;
+  /** 예민해지기: 남은 턴 (다음 공격은 반드시 급소) */
+  laserFocus: number;
+  /** 분진 (이번 턴, 불꽃 기술을 쓰면 폭발) */
+  powdered: boolean;
+  /** 송전 (이번 턴, 다음 기술이 전기 타입) */
+  electrified: boolean;
+  /** 문어굳히기: 교체 불가, 턴 끝 방어·특수방어 −1 */
+  octolocked: boolean;
+  /** 페어리록: 남은 턴 (교체 불가) */
+  fairyLocked: number;
+  /** 파워트릭·셰어·스피드스왑으로 바뀌기 전 실능력치 (교체하면 되돌린다) */
+  statBackup: Stats | null;
+  /** 나와서 지난 턴 수 (마룻바닥세워막기는 나온 첫 턴만) */
+  turnsOut: number;
 }
 
 export type Weather = 'sun' | 'rain' | 'sand' | 'hail';
@@ -219,6 +249,16 @@ export interface BattleSide {
   tailwind: number;
   /** 신비의부적: 남은 턴 (상태이상·혼란 막음) */
   safeguard: number;
+  /** 흰안개: 남은 턴 (상대가 거는 능력 하락 막음) */
+  mist: number;
+  /** 주술: 남은 턴 (급소에 맞지 않음) */
+  luckyChant: number;
+  /** 오로라베일: 남은 턴 (물리·특수 데미지 ½) */
+  auroraVeil: number;
+  /** 희망사항: 남은 턴이 0이 되면 그때 나와 있는 포켓몬이 amount만큼 회복 */
+  wish: { turns: number; amount: number } | null;
+  /** 치유소원·초승달춤: 다음에 들어오는 포켓몬을 회복 */
+  healingWish: 'wish' | 'lunar' | null;
 }
 
 export interface Hazards {
@@ -227,7 +267,11 @@ export interface Hazards {
   spikes: number;
   /** 독압정 겹 수 0~2 (1겹 독, 2겹 맹독) */
   toxicSpikes: number;
+  /** 끈적끈적네트: 들어오면 스피드 −1 */
+  stickyWeb: boolean;
 }
+
+export type Terrain = 'electric' | 'grassy' | 'misty' | 'psychic';
 
 export interface BattleState {
   turn: number;
@@ -250,6 +294,17 @@ export interface BattleState {
   trickRoom: number;
   /** 중력: 남은 턴 (명중률 ×5/3, 비행·전자부유도 땅 기술을 맞는다) */
   gravity: number;
+  /** 필드 (그래스·미스트·일렉트릭·사이코) */
+  terrain: { kind: Terrain; turns: number } | null;
+  /** 원더룸: 남은 턴 (방어·특수방어 실능력치를 바꿔 계산) */
+  wonderRoom: number;
+  /** 매직룸: 남은 턴 (지닌 도구 효과 없음) */
+  magicRoom: number;
+  /** 흙놀이·물놀이: 남은 턴 (전기·불꽃 기술 위력 ⅓) */
+  mudSport: number;
+  waterSport: number;
+  /** 플라스마샤워 (이번 턴, 노말 기술이 전기 타입) */
+  ionDeluge: boolean;
   log: string[];
   /** 마지막 battle()/createBattle() 호출에서 생긴 연출 이벤트 (호출마다 새로 채움, 누적 아님) */
   events: BattleEvent[];
@@ -271,7 +326,8 @@ export type BattleEvent =
   | { type: 'damage'; side: Side; from: number; to: number; effectiveness: number; crit: boolean }
   /** idx가 있으면 교체 대기 중인 포켓몬(가방 약), 없으면 출전 중인 포켓몬 */
   | { type: 'heal'; side: Side; from: number; to: number; idx?: number }
-  | { type: 'status'; side: Side; ailment: Ailment }
+  /** idx가 있으면 벤치 포켓몬(치료방울 등), 없으면 출전 중인 포켓몬 */
+  | { type: 'status'; side: Side; ailment: Ailment; idx?: number }
   | { type: 'stage'; side: Side; stat: BattleStat; delta: number }
   | { type: 'faint'; side: Side }
   | { type: 'message'; text: string };

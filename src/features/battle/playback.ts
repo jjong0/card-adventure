@@ -77,8 +77,11 @@ export function applyEvent(shown: Shown, e: BattleEvent): Shown {
       if (e.idx === undefined) return { ...shown, [e.side]: updateActive(side, (m) => ({ ...m, hp: e.to })) };
       return { ...shown, [e.side]: { ...side, mons: side.mons.map((m, i) => (i === e.idx ? { ...m, hp: e.to } : m)) } };
     }
-    case 'status':
-      return { ...shown, [e.side]: updateActive(shown[e.side], (m) => ({ ...m, ailment: e.ailment })) };
+    case 'status': {
+      const side = shown[e.side];
+      if (e.idx === undefined) return { ...shown, [e.side]: updateActive(side, (m) => ({ ...m, ailment: e.ailment })) };
+      return { ...shown, [e.side]: { ...side, mons: side.mons.map((m, i) => (i === e.idx ? { ...m, ailment: e.ailment } : m)) } };
+    }
     case 'faint':
       return { ...shown, [e.side]: { ...shown[e.side], visible: false }, cue: { side: e.side, kind: 'faint', key } };
     case 'stage':
