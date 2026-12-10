@@ -31,6 +31,17 @@ export function CardDetail({ uid, onClose }: { uid: string; onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
   const [confirmSell, setConfirmSell] = useState(false);
+  // 막힌 버튼을 누르면 이유를 보여준다 (터치 화면은 커서를 올려 설명을 볼 수 없어서)
+  const [hint, setHint] = useState<string | null>(null);
+  const blockable = (reason: string | null, run: () => void) => ({
+    'aria-disabled': !!reason,
+    title: reason ?? undefined,
+    onClick: () => {
+      setHint(reason);
+      if (!reason) run();
+    },
+    style: reason ? { opacity: 0.4, cursor: 'not-allowed' } : undefined,
+  });
   const sp = dex.species[card.speciesId];
   const inParty = party.includes(uid);
 
@@ -98,11 +109,11 @@ export function CardDetail({ uid, onClose }: { uid: string; onClose: () => void 
           </dl>
           <div className="mt-auto flex flex-col gap-2">
             {inParty ? (
-              <button type="button" disabled={party.length <= 1} title={party.length <= 1 ? '파티에는 1마리 이상 있어야 한다' : undefined} onClick={() => setParty(party.filter((u) => u !== uid))} className={`${btn} bg-surface-2 ring-1 ring-line`}>
+              <button type="button" {...blockable(party.length <= 1 ? '파티에는 1마리 이상 있어야 한다.' : null, () => setParty(party.filter((u) => u !== uid)))} className={`${btn} bg-surface-2 ring-1 ring-line`}>
                 파티에서 빼기
               </button>
             ) : (
-              <button type="button" disabled={party.length >= MAX_PARTY} title={party.length >= MAX_PARTY ? '파티가 가득 찼다' : undefined} onClick={() => setParty([...party, uid])} className={`${btn} bg-[#5CC98B] text-bg`}>
+              <button type="button" {...blockable(party.length >= MAX_PARTY ? '파티가 가득 찼다.' : null, () => setParty([...party, uid]))} className={`${btn} bg-[#5CC98B] text-bg`}>
                 파티에 넣기
               </button>
             )}
@@ -112,10 +123,11 @@ export function CardDetail({ uid, onClose }: { uid: string; onClose: () => void 
                 <button type="button" onClick={() => setConfirmSell(false)} className={`${btn} text-text-dim`}>취소</button>
               </div>
             ) : (
-              <button type="button" disabled={inParty} title={inParty ? '파티에서 먼저 빼야 한다' : undefined} onClick={() => setConfirmSell(true)} className={`${btn} text-text-dim ring-1 ring-line hover:text-text`}>
+              <button type="button" {...blockable(inParty ? '파티에서 먼저 빼야 한다.' : null, () => setConfirmSell(true))} className={`${btn} text-text-dim ring-1 ring-line hover:text-text`}>
                 골드로 바꾸기
               </button>
             )}
+            {hint && <p className="text-[12px] text-[#F2795A]" role="status">{hint}</p>}
           </div>
         </div>
 
