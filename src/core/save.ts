@@ -138,3 +138,13 @@ export function summarize(save: SaveData): SlotSummary {
 export function exportFileName(slot: number, save: SaveData): string {
   return `card-adventure-slot${slot}-${save.updatedAt.slice(0, 10)}.json`;
 }
+
+/**
+ * 클라우드 동기화 판단: 슬롯 하나에서 브라우저(local)와 클라우드(remote) 중 더 최근에 저장한 쪽을 남긴다.
+ * download = 클라우드 것을 브라우저로, upload = 브라우저 것을 클라우드로, none = 같거나 둘 다 없음
+ */
+export function syncDecision(local: SaveData | null, remote: SaveData | null): 'download' | 'upload' | 'none' {
+  if (remote && (!local || remote.updatedAt > local.updatedAt)) return 'download';
+  if (local && (!remote || local.updatedAt > remote.updatedAt)) return 'upload';
+  return 'none';
+}

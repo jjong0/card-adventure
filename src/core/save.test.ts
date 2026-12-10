@@ -1,6 +1,6 @@
 // src/core/save.test.ts  (vitest) — 세이브 검사·요약 (spec §7)
 import { describe, expect, it } from 'vitest';
-import { exportFileName, formatPlayTime, parseSave, SAVE_VERSION, summarize } from './save';
+import { exportFileName, formatPlayTime, parseSave, SAVE_VERSION, summarize, syncDecision } from './save';
 import type { Card, SaveData } from './types';
 
 const IV = { hp: 10, atk: 10, def: 10, spAtk: 10, spDef: 10, spd: 10 };
@@ -53,5 +53,20 @@ describe('슬롯 요약', () => {
     });
     expect(formatPlayTime(59)).toBe('0분');
     expect(exportFileName(2, save)).toBe('card-adventure-slot2-2026-11-20.json');
+  });
+});
+
+describe('클라우드 동기화 판단', () => {
+  const older = { ...save, updatedAt: '2026-12-01T00:00:00.000Z' };
+  const newer = { ...save, updatedAt: '2026-12-02T00:00:00.000Z' };
+  it('더 최근에 저장한 쪽을 남긴다', () => {
+    expect(syncDecision(older, newer)).toBe('download');
+    expect(syncDecision(newer, older)).toBe('upload');
+  });
+  it('한쪽에만 있으면 그쪽을, 같거나 둘 다 없으면 그대로', () => {
+    expect(syncDecision(null, older)).toBe('download');
+    expect(syncDecision(older, null)).toBe('upload');
+    expect(syncDecision(older, older)).toBe('none');
+    expect(syncDecision(null, null)).toBe('none');
   });
 });
