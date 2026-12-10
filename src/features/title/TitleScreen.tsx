@@ -1,8 +1,9 @@
-// 타이틀 (spec §8 화면 1): 세이브 슬롯 3개, 새 게임, 세이브 파일 불러오기·내보내기
-import { useRef, useState } from 'react';
+// 타이틀 (spec §8 화면 1): 세이브 슬롯 3개, 새 게임, 세이브 파일 불러오기·내보내기, 클라우드 저장(구글 로그인)
+import { useEffect, useRef, useState } from 'react';
 import { LOAD_ERROR_TEXT, summarize } from '../../core/save';
 import type { SaveData } from '../../core/types';
-import { deleteSlot, downloadSave, listSlots, readSaveFile, writeSlot, type SlotState } from '../../store/saveRepository';
+import { cloudEnabled, deleteEverywhere, pushSlot, signIn, signOut, syncSlots, watchUser, type CloudUser } from '../../store/cloud';
+import { downloadSave, listSlots, readSaveFile, writeSlot, type SlotState } from '../../store/saveRepository';
 
 const DIFF_COLOR: Record<string, string> = { 쉬움: '#5CC98B', 보통: '#4FA3F7', 어려움: '#F2795A', 익스트림: '#B27CF2' };
 
@@ -21,6 +22,29 @@ export function TitleScreen({ onContinue, onNewGame }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const reload = () => refresh((n) => n + 1);
 
+  // 클라우드: 로그인 상태를 지켜보다가 로그인돼 있으면 슬롯을 동기화한다
+  const [user, setUser] = useState<CloudUser | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  useEffect(
+    () =>
+      watchUser(async (u) => {
+        setUser(u);
+        if (!u) return;
+        setSyncing(true);
+        try {
+          const r = await syncSlots();
+          if (r.downloaded.length) setNotice(`클라우드에서 더 최근 세이브를 받아 왔다 (슬롯 ${r.downloaded.join(', ')}).`);
+          reload();
+        } catch {
+          setNotice('클라우드와 동기화하지 못했다. 인터넷 연결을 확인해 주세요.');
+        } finally {
+          setSyncing(false);
+        }
+      }),
+    [],
+  );
+  const login = () => signIn().catch(() => setNotice('로그인하지 못했다. 잠시 뒤 다시 시도해 주세요.'));
+
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
     const r = await readSaveFile(file);
@@ -32,7 +56,9 @@ export function TitleScreen({ onContinue, onNewGame }: Props) {
   const placeImport = (s: SlotState) => {
     if (!imported) return;
     if (s.kind !== 'empty' && confirmOverwrite !== s.slot) return setConfirmOverwrite(s.slot);
-    setNotice(writeSlot(s.slot, imported) ? `슬롯 ${s.slot}에 불러왔다.` : '저장하지 못했다. 브라우저 저장소가 막혀 있거나 가득 찼다.');
+    const ok = writeSlot(s.slot, imported);
+    if (ok) pushSlot(s.slot, imported).catch(() => {});
+    setNotice(ok ? `슬롯 ${s.slot}에 불러왔다.` : '저장하지 못했다. 브라우저 저장소가 막혀 있거나 가득 찼다.');
     setImported(null);
     setConfirmOverwrite(null);
     reload();
@@ -95,7 +121,7 @@ export function TitleScreen({ onContinue, onNewGame }: Props) {
                 )}
                 {!target && s.kind !== 'empty' && (
                   confirmDelete === s.slot ? (
-                    <button type="button" onClick={() => { deleteSlot(s.slot); setConfirmDelete(null); reload(); }} className={`${btn} bg-[#F2795A] font-bold text-bg`}>정말 지운다</button>
+                    <button type="button" onClick={async () => { await deleteEverywhere(s.slot); setConfirmDelete(null); reload(); }} className={`${btn} bg-[#F2795A] font-bold text-bg`}>정말 지운다</button>
                   ) : (
                     <button type="button" onClick={() => setConfirmDelete(s.slot)} className={`${btn} text-text-dim ring-1 ring-line hover:text-text`}>지우기</button>
                   )
@@ -116,9 +142,27 @@ export function TitleScreen({ onContinue, onNewGame }: Props) {
         <p className="min-h-5 text-[13px] text-accent" role="status">{notice ?? ''}</p>
       </div>
 
-      <p className="max-w-[760px] text-center font-pixel text-[12px] leading-5 text-text-dim">
-        세이브는 이 브라우저에만 저장된다. 브라우저 데이터를 지우거나 오래 방문하지 않으면(Safari) 사라질 수 있으니 가끔 내보내 두자.
-      </p>
+      {cloudEnabled ? (
+        <div className="flex items-center gap-3 font-pixel text-[13px]">
+          {user ? (
+            <>
+              <span className="text-text-dim">
+                <span className="text-text">{user.name}</span> · 클라우드에 저장 중{syncing ? ' (동기화하는 중…)' : ''}
+              </span>
+              <button type="button" onClick={() => signOut()} className={`${btn} text-text-dim ring-1 ring-line hover:text-text`}>로그아웃</button>
+            </>
+          ) : (
+            <>
+              <span className="text-text-dim">세이브는 이 브라우저에만 저장된다. 로그인하면 다른 기기에서도 이어 할 수 있다.</span>
+              <button type="button" onClick={login} className={`${btn} bg-surface ring-1 ring-line hover:ring-accent`}>구글로 로그인</button>
+            </>
+          )}
+        </div>
+      ) : (
+        <p className="max-w-[760px] text-center font-pixel text-[12px] leading-5 text-text-dim">
+          세이브는 이 브라우저에만 저장된다. 브라우저 데이터를 지우거나 오래 방문하지 않으면(Safari) 사라질 수 있으니 가끔 내보내 두자.
+        </p>
+      )}
     </div>
   );
 }
