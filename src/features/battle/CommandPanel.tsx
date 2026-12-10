@@ -258,18 +258,19 @@ export function CommandPanel({ state, shown, busy, onRun, onAct, onHover, bag }:
     <div className="grid h-full grid-cols-2 grid-rows-2 gap-2.5">
       {MENU.map((m) => {
         const stuck = trapped && (m.key === 'party' || m.key === 'run');
-        const disabled = busy || (m.key === 'bag' && !!bagBlocked) || (m.key === 'run' && !onRun) || stuck;
-        const title = stuck
-          ? fixJosa(`${me.name}은(는) 묶여 있어서 물러날 수 없다`)
-          : m.key === 'bag' ? bagBlocked ?? undefined : m.key === 'run' && !onRun ? '트레이너와의 승부에서는 도망칠 수 없습니다' : undefined;
+        // 막힌 이유: 터치 화면은 커서를 올릴 수 없어서, 누르면 메시지 상자에 보여준다
+        const blocked = stuck
+          ? fixJosa(`${me.name}은(는) 묶여 있어서 물러날 수 없다!`)
+          : m.key === 'bag' ? bagBlocked : m.key === 'run' && !onRun ? '트레이너와의 승부에서는 도망칠 수 없다!' : null;
         return (
           <button
             key={m.key}
             type="button"
-            disabled={disabled}
-            title={title}
-            onClick={() => (m.key === 'run' ? onRun?.() : setMode(m.key))}
-            className={`${btn} rounded-xl font-pixel text-[26px] font-bold text-bg shadow-[inset_0_-5px_0_rgba(0,0,0,0.22)] enabled:hover:brightness-110`}
+            disabled={busy}
+            aria-disabled={!!blocked}
+            title={blocked ?? undefined}
+            onClick={() => (blocked ? onHover(blocked) : m.key === 'run' ? onRun?.() : setMode(m.key))}
+            className={`${btn} rounded-xl font-pixel text-[26px] font-bold text-bg shadow-[inset_0_-5px_0_rgba(0,0,0,0.22)] ${blocked ? 'cursor-not-allowed opacity-40' : 'enabled:hover:brightness-110'}`}
             style={{ backgroundColor: m.color }}
           >
             {m.label}
