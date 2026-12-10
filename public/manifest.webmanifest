@@ -1,6 +1,6 @@
 {
-  "name": "카드 어드벤처",
-  "short_name": "카드 어드벤처",
+  "name": "PokeRoute · 포케루트",
+  "short_name": "PokeRoute",
   "description": "하트골드 스토리를 따라가는 카드 가챠 + 갈림길 지도 웹게임",
   "start_url": "/",
   "display": "fullscreen",

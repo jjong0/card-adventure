@@ -43,7 +43,8 @@ export function TitleScreen({ onContinue, onNewGame }: Props) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-7 px-10">
       <div className="text-center">
-        <h1 className="font-title text-[72px] leading-none text-accent">카드 어드벤처</h1>
+        <h1 className="font-title text-[72px] leading-none text-accent">PokeRoute</h1>
+        <p className="mt-1 font-title text-[24px] leading-none text-text">포케루트</p>
         <p className="mt-2 font-pixel text-[15px] text-text-dim">카드팩으로 포켓몬을 모아 성도와 관동의 관장 22명에게 도전한다</p>
       </div>
 
