@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Vercel 프로젝트 연결 정보 (scripts/deploy.mjs)
+.vercel
 .DS_Store
 *.local
 # 사용자 수집 이미지는 커밋하지 않음 (docs/spec.md §9.2)

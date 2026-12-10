@@ -14,6 +14,7 @@ npm run dev          # 개발 서버
 npm run build        # 타입 체크 + 빌드
 npm test             # vitest
 npm run sim          # 밸런스 측정: 난이도별 자동 플레이 (SIM_RUNS=30, SIM_DETAIL=1)
+npm run deploy       # 테스트 → 빌드 → dist(사용자 이미지 포함)를 Vercel CLI로 배포 (GitHub 연동 배포는 쓰지 않음)
 node scripts/build-data.mjs       # PokeAPI → species/moves/learnsets/typeChart/expTable
 node scripts/build-trainers.mjs   # 하트골드 원본 → trainers.json (build-data 다음에 실행)
 node scripts/build-evolutions.mjs # PokeAPI → evolutions.json (build-data 다음에 실행)
