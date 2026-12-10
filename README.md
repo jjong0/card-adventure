@@ -1,5 +1,7 @@
 # PokeRoute · 포케루트
 
+**플레이: https://pokeroute-phi.vercel.app** (PC, 폰은 가로 화면)
+
 하트골드 스토리를 따라가는 **카드 가챠 + 갈림길 지도** 웹게임입니다.
 몬스터볼 대신 카드팩으로 포켓몬을 모으고, 챕터마다 갈림길 지도를 지나 관장에게 도전합니다.
 
@@ -97,6 +99,7 @@ npm run dev     # 개발 서버
 npm test        # 테스트 (279개)
 npm run sim     # 밸런스 측정 (난이도별 자동 플레이, SIM_DIFF=extreme처럼 골라 돌릴 수 있음)
 npm run build   # 타입 체크 + 빌드
+npm run deploy  # 테스트 → 빌드 → Vercel 배포 (처음 한 번 npx vercel login)
 ```
 
 전투 연출만 확인하려면 주소에 `?test=battle&moves=ice-beam,earthquake`처럼, 대화 화면은 `?test=talk&leader=whitney`(라이벌은 `&rival=8`)처럼 붙이면 됩니다.
@@ -105,7 +108,7 @@ npm run build   # 타입 체크 + 빌드
 
 포켓몬 스프라이트는 [PokeAPI/sprites](https://github.com/PokeAPI/sprites) URL을 직접 불러옵니다.
 전투 배경(들판·숲·동굴·물가·설원·체육관·포켓몬리그)과 지도 옆 타운맵은 원작 분위기를 참고해 SVG로 직접 그려 코드에 넣었습니다.
-그 밖의 이미지(관장·트레이너, 배지, 노드 아이콘, 기술 이펙트)는 저장소에 포함하지 않으며, 없으면 색 테두리와 글자로 된 기본 표시로 대체됩니다. 시연 GIF도 이 기본 표시로 녹화했습니다.
+그 밖의 이미지(관장·트레이너, 배지, 노드 아이콘, 기술 이펙트)는 저장소에 포함하지 않으며, 없으면 색 테두리와 글자로 된 기본 표시로 대체됩니다. 시연 GIF도 이 기본 표시로 녹화했습니다. 배포 사이트는 로컬에 모아 둔 이미지를 넣어 빌드한 결과를 `npm run deploy`(Vercel CLI)로 직접 올립니다.
 
 ## 데이터 출처
 
