@@ -1,13 +1,14 @@
 // src/store/cloud.ts
 // 클라우드 저장 (Firebase: 구글 로그인 + Firestore). 브라우저 저장(saveRepository)이 기본이고, 로그인하면 같은 세이브를 올려 둔다.
 // - 문서: users/{uid}/slots/{슬롯 번호} = { data: 세이브 JSON 문자열, updatedAt }
-// - 동기화: 슬롯마다 브라우저와 클라우드 중 updatedAt이 늦은 쪽을 남긴다 (syncSlots)
+// - 동기화: 슬롯마다 브라우저와 클라우드 중 updatedAt이 늦은 쪽을 남긴다 (syncSlots).
+//   로그인하지 않은 채 브라우저에서 지운 슬롯은 지운 시각보다 오래된 클라우드 사본을 지운다 (되살아나지 않게)
 // - 설정값(VITE_FIREBASE_*)이 없으면 cloudEnabled가 false이고 아무것도 하지 않는다
 // Firebase 라이브러리는 처음 쓸 때 동적 import로 불러온다 (별도 파일로 나뉘어 첫 화면을 그린 뒤에 받는다).
 import type { User } from 'firebase/auth';
 import { parseSave, SLOT_COUNT, syncDecision } from '../core/save';
 import type { SaveData } from '../core/types';
-import { deleteSlot, readSlot, writeSlot } from './saveRepository';
+import { clearDeleted, deletedAt, deleteSlot, readSlot, writeSlot } from './saveRepository';
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -119,8 +120,11 @@ export async function syncSlots(): Promise<SyncResult> {
     const local = readSlot(slot);
     const localSave = local.kind === 'save' ? local.save : null;
     const remote = await pullSlot(s, uid, slot);
-    const decision = syncDecision(localSave, remote);
-    if (decision === 'download' && remote) {
+    const decision = syncDecision(localSave, remote, deletedAt(slot));
+    if (decision === 'delete-remote') {
+      await deleteCloudSlot(slot);
+      clearDeleted(slot);
+    } else if (decision === 'download' && remote) {
       if (writeSlot(slot, remote)) result.downloaded.push(slot);
     } else if (decision === 'upload' && localSave) {
       await pushSlot(slot, localSave);
@@ -130,8 +134,14 @@ export async function syncSlots(): Promise<SyncResult> {
   return result;
 }
 
-/** 브라우저와 클라우드에서 모두 지운다 */
+/** 브라우저와 클라우드에서 모두 지운다. 클라우드를 지우지 못하면(로그아웃·오프라인) 삭제 기록이 남아 다음 동기화 때 지운다 */
 export async function deleteEverywhere(slot: number): Promise<void> {
   deleteSlot(slot);
-  await deleteCloudSlot(slot).catch(() => {});
+  if (!current) return;
+  try {
+    await deleteCloudSlot(slot);
+    clearDeleted(slot);
+  } catch {
+    // 삭제 기록이 남아 있으니 다음 동기화 때 다시 지운다
+  }
 }

@@ -1,10 +1,12 @@
 // src/store/saveRepository.ts
-// 세이브 저장소 접근은 이 파일 한 곳에서만 한다 (spec §7). 나중에 클라우드(Supabase)로 바꿀 때 여기만 고친다.
+// 브라우저 세이브 저장소 접근은 이 파일 한 곳에서만 한다 (spec §7). 클라우드 저장은 cloud.ts가 이 위에 얹는다.
+// 슬롯을 지우면 지운 시각을 남겨, 클라우드의 오래된 사본이 동기화로 되살아나지 않게 한다 (cloud.ts syncSlots).
 // localStorage는 사생활 보호 모드·용량 초과 등으로 실패할 수 있어 모든 접근을 try/catch로 감싼다.
 import { exportFileName, parseSave, SLOT_COUNT, type LoadError } from '../core/save';
 import type { SaveData } from '../core/types';
 
 const key = (slot: number) => `card-adventure:slot:${slot}`;
+const deletedKey = (slot: number) => `card-adventure:deleted:${slot}`;
 
 export type SlotState =
   | { slot: number; kind: 'empty' }
@@ -31,6 +33,7 @@ export function listSlots(): SlotState[] {
 export function writeSlot(slot: number, save: SaveData): boolean {
   try {
     localStorage.setItem(key(slot), JSON.stringify(save));
+    localStorage.removeItem(deletedKey(slot)); // 다시 저장했으면 삭제 기록은 필요 없다
     return true;
   } catch {
     return false;
@@ -40,8 +43,27 @@ export function writeSlot(slot: number, save: SaveData): boolean {
 export function deleteSlot(slot: number): void {
   try {
     localStorage.removeItem(key(slot));
+    localStorage.setItem(deletedKey(slot), new Date().toISOString());
   } catch {
     // 저장소를 쓸 수 없으면 지울 것도 없다
+  }
+}
+
+/** 이 슬롯을 지운 시각 (지운 적이 없거나 그 뒤 다시 저장했으면 null) */
+export function deletedAt(slot: number): string | null {
+  try {
+    return localStorage.getItem(deletedKey(slot));
+  } catch {
+    return null;
+  }
+}
+
+/** 삭제 기록을 지운다 (클라우드 사본까지 지운 뒤) */
+export function clearDeleted(slot: number): void {
+  try {
+    localStorage.removeItem(deletedKey(slot));
+  } catch {
+    // 저장소를 쓸 수 없으면 기록도 없다
   }
 }
 

@@ -4,8 +4,8 @@
 // 플레이 시간은 매초 바뀌므로 그것만으로는 저장하지 않고 30초마다, 그리고 창을 닫거나 숨길 때 저장한다.
 // 구글로 로그인했으면 브라우저에 저장한 뒤 조금 모았다가 클라우드에도 올린다 (cloud.ts).
 import { useGameStore } from './gameStore';
-import { deleteCloudSlot, pushSlot } from './cloud';
-import { deleteSlot, writeSlot } from './saveRepository';
+import { deleteEverywhere, pushSlot } from './cloud';
+import { writeSlot } from './saveRepository';
 
 const DEBOUNCE_MS = 400;
 const PLAYTIME_SAVE_MS = 30_000;
@@ -39,8 +39,7 @@ export function saveNow(leaving = false): boolean {
   if (s.slot === null) return true;
   // 너즐록 게임 오버: 그 자리에서 세이브를 지운다. 새로고침으로 전투 전 세이브를 이어하지 못하게
   if (s.gameOver) {
-    deleteSlot(s.slot);
-    deleteCloudSlot(s.slot).catch(() => {});
+    void deleteEverywhere(s.slot); // 클라우드를 지우지 못하면 삭제 기록이 남아 다음 동기화 때 지운다
     return true;
   }
   const ok = writeSlot(s.slot, s.toSave());

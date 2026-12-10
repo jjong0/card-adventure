@@ -141,9 +141,12 @@ export function exportFileName(slot: number, save: SaveData): string {
 
 /**
  * 클라우드 동기화 판단: 슬롯 하나에서 브라우저(local)와 클라우드(remote) 중 더 최근에 저장한 쪽을 남긴다.
- * download = 클라우드 것을 브라우저로, upload = 브라우저 것을 클라우드로, none = 같거나 둘 다 없음
+ * download = 클라우드 것을 브라우저로, upload = 브라우저 것을 클라우드로, delete-remote = 클라우드 사본을 지운다, none = 그대로.
+ * deletedAt: 브라우저에서 이 슬롯을 지운 시각 (ISO). 그보다 오래된 클라우드 사본은 되살리지 않고 지운다.
+ * 지운 뒤 다른 기기에서 새로 저장한 사본(deletedAt보다 늦음)은 받아 온다.
  */
-export function syncDecision(local: SaveData | null, remote: SaveData | null): 'download' | 'upload' | 'none' {
+export function syncDecision(local: SaveData | null, remote: SaveData | null, deletedAt: string | null = null): 'download' | 'upload' | 'delete-remote' | 'none' {
+  if (!local && remote && deletedAt && remote.updatedAt <= deletedAt) return 'delete-remote';
   if (remote && (!local || remote.updatedAt > local.updatedAt)) return 'download';
   if (local && (!remote || local.updatedAt > remote.updatedAt)) return 'upload';
   return 'none';

@@ -69,4 +69,9 @@ describe('클라우드 동기화 판단', () => {
     expect(syncDecision(older, older)).toBe('none');
     expect(syncDecision(null, null)).toBe('none');
   });
+  it('브라우저에서 지운 슬롯: 지운 뒤 저장된 적 없는 클라우드 사본은 지우고, 지운 뒤 새로 저장된 사본은 받아 온다', () => {
+    expect(syncDecision(null, older, '2026-12-01T12:00:00.000Z')).toBe('delete-remote');
+    expect(syncDecision(null, newer, '2026-12-01T12:00:00.000Z')).toBe('download');
+    expect(syncDecision(null, null, '2026-12-01T12:00:00.000Z')).toBe('none');
+  });
 });
